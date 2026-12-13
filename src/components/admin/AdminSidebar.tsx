@@ -3,11 +3,12 @@ import { NavLink } from 'react-router'
 
 import {
   LayoutDashboard,
-  MapPin,
+  Activity,
   CalendarDays,
   ClipboardList,
+  Tags,
   Users,
-  Contact,
+  UserRound,
   Ship,
   Camera,
   Wrench,
@@ -20,18 +21,18 @@ import {
   GraduationCap,
   MessageSquare,
   BarChart3,
-  Settings,
-  ChevronRight,
+  Settings
 } from 'lucide-react'
 
 import type { LucideIcon } from 'lucide-react'
 
+import logo from '../../assets/branding/fbd-logo.png'
 import { companyConfig } from '../../config/company'
-import companyLogo from '../../assets/branding/fbd-logo.png'
 
-// ==========================================
-// SIDEBAR TYPES
-// ==========================================
+type AdminSidebarProps = {
+  demo?: boolean
+  onNavigate?: () => void
+}
 
 type NavigationItem = {
   label: string
@@ -44,298 +45,259 @@ type NavigationGroup = {
   items: NavigationItem[]
 }
 
-type AdminSidebarProps = {
-  demo?: boolean
-  onNavigate?: () => void
-}
-
-// ==========================================
-// NAVIGATION CONFIGURATION
-// ==========================================
-
-const navigationGroups: NavigationGroup[] = [
+const navigation: NavigationGroup[] = [
   {
     title: 'Operations',
     items: [
       {
         label: 'Overview',
         path: '',
-        icon: LayoutDashboard,
+        icon: LayoutDashboard
       },
       {
         label: 'Live Operations',
         path: '/live-operations',
-        icon: MapPin,
+        icon: Activity
       },
       {
         label: 'Schedule',
         path: '/schedule',
-        icon: CalendarDays,
+        icon: CalendarDays
       },
       {
         label: 'Jobs',
         path: '/jobs',
-        icon: ClipboardList,
+        icon: ClipboardList
       },
-    ],
+      {
+        label: 'Services & Pricing',
+        path: '/services',
+        icon: Tags
+      }
+    ]
+  },
+  {
+    title: 'People & Customers',
+    items: [
+      {
+        label: 'Employees',
+        path: '/employees',
+        icon: Users
+      },
+      {
+        label: 'Customers',
+        path: '/customers',
+        icon: UserRound
+      },
+      {
+        label: companyConfig.terminology.assets,
+        path: '/assets',
+        icon: Ship
+      }
+    ]
+  },
+  {
+    title: 'Field Management',
+    items: [
+      {
+        label: 'Photography',
+        path: '/photos',
+        icon: Camera
+      },
+      {
+        label: 'Equipment',
+        path: '/equipment',
+        icon: Wrench
+      }
+    ]
+  },
+  {
+    title: 'Finances',
+    items: [
+      {
+        label: 'Timesheets',
+        path: '/timesheets',
+        icon: Clock
+      },
+      {
+        label: 'Payroll',
+        path: '/payroll',
+        icon: Wallet
+      },
+      {
+        label: 'Sales & Commissions',
+        path: '/sales',
+        icon: TrendingUp
+      },
+      {
+        label: 'Invoices',
+        path: '/invoices',
+        icon: Receipt
+      }
+    ]
+  },
+  {
+    title: 'Documentation',
+    items: [
+      {
+        label: 'Agreements',
+        path: '/agreements',
+        icon: FileText
+      },
+      {
+        label: 'Procedures',
+        path: '/procedures',
+        icon: BookOpen
+      },
+      {
+        label: 'Training',
+        path: '/training',
+        icon: GraduationCap
+      }
+    ]
   },
   {
     title: 'Management',
     items: [
       {
-        label: 'Employees',
-        path: '/employees',
-        icon: Users,
-      },
-      {
-        label: 'Customers',
-        path: '/customers',
-        icon: Contact,
-      },
-      {
-        label: companyConfig.terminology.assets,
-        path: '/assets',
-        icon: Ship,
-      },
-      {
-        label: 'Photography',
-        path: '/photos',
-        icon: Camera,
-      },
-      {
-        label: 'Equipment',
-        path: '/equipment',
-        icon: Wrench,
-      },
-    ],
-  },
-  {
-    title: 'Finance',
-    items: [
-      {
-        label: 'Timesheets',
-        path: '/timesheets',
-        icon: Clock,
-      },
-      {
-        label: 'Payroll',
-        path: '/payroll',
-        icon: Wallet,
-      },
-      {
-        label: 'Sales & Commissions',
-        path: '/sales',
-        icon: TrendingUp,
-      },
-      {
-        label: 'Invoices',
-        path: '/invoices',
-        icon: Receipt,
-      },
-      {
-        label: 'Agreements',
-        path: '/agreements',
-        icon: FileText,
-      },
-    ],
-  },
-  {
-    title: 'Resources',
-    items: [
-      {
-        label: 'Procedures',
-        path: '/procedures',
-        icon: BookOpen,
-      },
-      {
-        label: 'Training',
-        path: '/training',
-        icon: GraduationCap,
-      },
-      {
         label: 'Communications',
         path: '/communications',
-        icon: MessageSquare,
+        icon: MessageSquare
       },
       {
         label: 'Reports',
         path: '/reports',
-        icon: BarChart3,
+        icon: BarChart3
       },
       {
         label: 'Settings',
         path: '/settings',
-        icon: Settings,
-      },
-    ],
-  },
+        icon: Settings
+      }
+    ]
+  }
 ]
-
-// ==========================================
-// ADMINISTRATION SIDEBAR
-// ==========================================
 
 export default function AdminSidebar({
   demo = false,
-  onNavigate,
+  onNavigate
 }: AdminSidebarProps) {
-  const basePath = demo ? '/demo/admin' : '/admin'
+
+  const basePath = demo
+    ? '/demo/admin'
+    : '/admin'
 
   return (
-    <aside
-      className="
-        flex h-dvh w-64 shrink-0 flex-col
-        bg-brand-primary text-white
-      "
-    >
+    <aside className="flex h-full min-h-0 w-64 shrink-0 flex-col bg-brand-primary text-white">
 
-      {/* ==========================================
-          COMPANY BRANDING
-          ========================================== */}
+      {/* Company Branding */}
 
       <div className="shrink-0 border-b border-white/10 px-5 py-5">
 
-        <div className="rounded-xl bg-white p-3">
+        <NavLink
+          to={basePath}
+          end
+          onClick={onNavigate}
+          className="block"
+        >
 
-          <img
-            src={companyLogo}
-            alt={companyConfig.name}
-            className="mx-auto max-h-20 w-full object-contain"
-          />
+          <div className="rounded-lg bg-white p-3">
 
-        </div>
+            <img
+              src={logo}
+              alt={companyConfig.shortName}
+              className="mx-auto max-h-16 w-full object-contain"
+            />
 
-        <div className="mt-4">
+          </div>
 
-          <p className="text-sm font-semibold text-white">
-            Administration
+          <p className="mt-4 text-sm font-semibold text-white">
+            {companyConfig.shortName}
           </p>
 
-          <p className="mt-1 text-xs text-slate-300">
-            Business Operations Platform
+          <p className="mt-1 text-xs text-white/60">
+            Administration Portal
           </p>
 
-        </div>
+        </NavLink>
 
         {demo && (
-          <div className="mt-3 rounded-md border border-amber-400/20 bg-amber-400/10 px-3 py-2">
-
-            <p className="text-xs font-medium text-amber-300">
-              Demonstration mode
-            </p>
-
+          <div className="mt-3 rounded-md bg-white/10 px-3 py-2 text-xs font-medium text-cyan-200">
+            Demonstration Mode
           </div>
         )}
 
       </div>
 
-      {/* ==========================================
-          MAIN NAVIGATION
-          ========================================== */}
+      {/* Main Navigation */}
 
       <nav
         aria-label="Administration navigation"
-        className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3 py-5"
+        className="min-h-0 flex-1 overflow-y-auto px-3 py-5"
       >
 
-        {navigationGroups.map((group) => (
-          <div key={group.title}>
+        <div className="space-y-6">
 
-            {/* Section title */}
+          {navigation.map(group => (
 
-            <p
-              className="
-                mb-2 px-3 text-[10px] font-semibold
-                uppercase tracking-[0.15em] text-slate-400
-              "
-            >
-              {group.title}
-            </p>
+            <section key={group.title}>
 
-            {/* Section navigation */}
+              <h2 className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                {group.title}
+              </h2>
 
-            <div className="space-y-1">
+              <div className="space-y-1">
 
-              {group.items.map((item) => {
-                const Icon = item.icon
+                {group.items.map(item => (
 
-                return (
                   <NavLink
                     key={item.path}
                     to={`${basePath}${item.path}`}
                     end={item.path === ''}
                     onClick={onNavigate}
-                    className={({ isActive }) => `
-                      group flex min-h-10 items-center gap-3
-                      rounded-lg px-3 py-2.5 text-sm
-                      transition-colors
-                      focus-visible:outline-2
-                      focus-visible:outline-cyan-300
-                      ${
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
                         isActive
-                          ? 'bg-brand-secondary font-semibold text-white'
-                          : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                      }
-                    `}
+                          ? 'bg-brand-secondary text-white'
+                          : 'text-white/75 hover:bg-white/10 hover:text-white'
+                      }`
+                    }
                   >
 
-                    {({ isActive }) => (
-                      <>
-                        <Icon
-                          size={18}
-                          strokeWidth={1.8}
-                          className="shrink-0"
-                        />
+                    <item.icon
+                      size={19}
+                      className="shrink-0"
+                    />
 
-                        <span className="min-w-0 flex-1">
-                          {item.label}
-                        </span>
-
-                        {isActive && (
-                          <ChevronRight
-                            size={15}
-                            className="shrink-0"
-                          />
-                        )}
-                      </>
-                    )}
+                    <span>{item.label}</span>
 
                   </NavLink>
-                )
-              })}
 
-            </div>
+                ))}
 
-          </div>
-        ))}
+              </div>
 
-      </nav>
+            </section>
 
-      {/* ==========================================
-          PLATFORM FOOTER
-          ========================================== */}
-
-      <footer className="shrink-0 border-t border-white/10 px-5 py-4">
-
-        <div className="flex items-center gap-2">
-
-          <span className="h-2 w-2 rounded-full bg-cyan-400" />
-
-          <p className="text-xs text-slate-300">
-            Prototype environment
-          </p>
+          ))}
 
         </div>
 
-        <p className="mt-3 text-[11px] text-slate-400">
-          Powered by Detail Platform
+      </nav>
+
+      {/* Sidebar Footer */}
+
+      <div className="shrink-0 border-t border-white/10 px-5 py-4">
+
+        <p className="text-xs font-medium text-white/70">
+          Detail Platform
         </p>
 
-        <p className="mt-1 text-[10px] text-slate-500">
-          Version 0.1.0
+        <p className="mt-1 text-[11px] text-white/40">
+          Company Operations System
         </p>
 
-      </footer>
+      </div>
 
     </aside>
   )

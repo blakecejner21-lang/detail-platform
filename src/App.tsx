@@ -22,6 +22,9 @@ import AdminDashboard from './pages/admin/AdminDashboard'
 import JobsPage from './pages/admin/JobsPage'
 import JobDetailsPage from './pages/admin/JobDetailsPage'
 import JobEditorPage from './pages/admin/JobEditorPage'
+import ServicesPage from './pages/admin/ServicesPage'
+import CustomersPage from './pages/admin/CustomersPage'
+import VesselsPage from './pages/admin/VesselsPage'
 
 import Button from './components/ui/Button'
 import PagePlaceholder from './components/ui/PagePlaceholder'
@@ -61,16 +64,6 @@ const adminModules = [
     path: 'employees',
     title: 'Employees',
     description: 'Manage employees, performance and qualifications.'
-  },
-  {
-    path: 'customers',
-    title: 'Customers',
-    description: 'Manage customer accounts and service history.'
-  },
-  {
-    path: 'assets',
-    title: companyConfig.terminology.assets,
-    description: 'Manage vessel information and maintenance records.'
   },
   {
     path: 'photos',
@@ -189,9 +182,7 @@ function PortalPlaceholder({
       )
 
     } finally {
-
       setSigningOut(false)
-
     }
   }
 
@@ -232,14 +223,14 @@ function PortalPlaceholder({
               disabled={signingOut}
             >
 
-              {signingOut ? (
-                <LoaderCircle
-                  size={17}
-                  className="animate-spin"
-                />
-              ) : (
-                <LogOut size={17} />
-              )}
+              {signingOut
+                ? (
+                  <LoaderCircle
+                    size={17}
+                    className="animate-spin"
+                  />
+                )
+                : <LogOut size={17} />}
 
               {signingOut ? 'Signing out...' : 'Sign Out'}
 
@@ -363,7 +354,7 @@ function renderAdminRoutes({
         element={<AdminDashboard />}
       />
 
-      {/* Jobs List */}
+      {/* Jobs */}
 
       <Route
         path="jobs"
@@ -376,8 +367,6 @@ function renderAdminRoutes({
         }
       />
 
-      {/* Create Job */}
-
       <Route
         path="jobs/new"
         element={
@@ -387,8 +376,6 @@ function renderAdminRoutes({
           />
         }
       />
-
-      {/* Individual Job Details */}
 
       <Route
         path="jobs/:jobId"
@@ -400,12 +387,49 @@ function renderAdminRoutes({
         }
       />
 
-      {/* Edit Existing Job */}
-
       <Route
         path="jobs/:jobId/edit"
         element={
           <JobEditorPage
+            companyId={companyId}
+            demo={demo}
+          />
+        }
+      />
+
+      {/* Services & Pricing */}
+
+      <Route
+        path="services"
+        element={
+          <ServicesPage
+            key={demo ? 'demo' : companyId}
+            companyId={companyId}
+            demo={demo}
+          />
+        }
+      />
+
+      {/* Customer Management */}
+
+      <Route
+        path="customers"
+        element={
+          <CustomersPage
+            key={demo ? 'demo' : companyId}
+            companyId={companyId}
+            demo={demo}
+          />
+        }
+      />
+
+      {/* Vessel Management */}
+
+      <Route
+        path="assets"
+        element={
+          <VesselsPage
+            key={demo ? 'demo' : companyId}
             companyId={companyId}
             demo={demo}
           />
