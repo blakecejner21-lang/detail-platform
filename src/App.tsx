@@ -1,122 +1,594 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+import { useState } from 'react'
+
+import {
+  Routes,
+  Route,
+  Link,
+  Navigate,
+  Outlet,
+  useNavigate
+} from 'react-router'
+
+import {
+  ArrowLeft,
+  LogOut,
+  LoaderCircle
+} from 'lucide-react'
+
+import LoginPage from './pages/auth/LoginPage'
+
+import AdminDashboard from './pages/admin/AdminDashboard'
+import JobsPage from './pages/admin/JobsPage'
+import JobDetailsPage from './pages/admin/JobDetailsPage'
+import JobEditorPage from './pages/admin/JobEditorPage'
+
+import Button from './components/ui/Button'
+import PagePlaceholder from './components/ui/PagePlaceholder'
+
+import AdminLayout from './layouts/AdminLayout'
+
+import { useAccount } from './hooks/useAccount'
+import type { AccountState } from './hooks/useAccount'
+
+import {
+  signOut,
+  roleRoutes
+} from './services/authService'
+
+import type { AccountRole } from './services/authService'
+
+import { companyConfig } from './config/company'
+
+const portalTitles: Record<AccountRole, string> = {
+  admin: 'Administration Portal',
+  employee: 'Employee Portal',
+  customer: 'Customer Portal'
+}
+
+const adminModules = [
+  {
+    path: 'live-operations',
+    title: 'Live Operations',
+    description: 'Monitor active jobs, employee activity and operational alerts.'
+  },
+  {
+    path: 'schedule',
+    title: 'Schedule',
+    description: 'Manage appointments, assignments and company scheduling.'
+  },
+  {
+    path: 'employees',
+    title: 'Employees',
+    description: 'Manage employees, performance and qualifications.'
+  },
+  {
+    path: 'customers',
+    title: 'Customers',
+    description: 'Manage customer accounts and service history.'
+  },
+  {
+    path: 'assets',
+    title: companyConfig.terminology.assets,
+    description: 'Manage vessel information and maintenance records.'
+  },
+  {
+    path: 'photos',
+    title: 'Photography & Video',
+    description: 'Review service photography and video documentation.'
+  },
+  {
+    path: 'equipment',
+    title: 'Equipment',
+    description: 'Manage equipment inventory, checkouts and maintenance.'
+  },
+  {
+    path: 'timesheets',
+    title: 'Timesheets',
+    description: 'Review employee work hours and job timekeeping.'
+  },
+  {
+    path: 'payroll',
+    title: 'Payroll',
+    description: 'Manage payroll records and approved compensation.'
+  },
+  {
+    path: 'sales',
+    title: 'Sales & Commissions',
+    description: 'Manage upsells, sales activity and employee commissions.'
+  },
+  {
+    path: 'invoices',
+    title: 'Invoices',
+    description: 'Manage customer invoices and payment records.'
+  },
+  {
+    path: 'agreements',
+    title: 'Agreements',
+    description: 'Manage customer agreements and electronic signatures.'
+  },
+  {
+    path: 'procedures',
+    title: 'Procedures',
+    description: 'Manage standard operating procedures and safety documentation.'
+  },
+  {
+    path: 'training',
+    title: 'Training',
+    description: 'Manage employee training and certifications.'
+  },
+  {
+    path: 'communications',
+    title: 'Communications',
+    description: 'Manage customer and employee communications.'
+  },
+  {
+    path: 'reports',
+    title: 'Reports',
+    description: 'Review company performance and operational analytics.'
+  },
+  {
+    path: 'settings',
+    title: 'Settings',
+    description: 'Manage company preferences and platform settings.'
+  }
+]
+
+function LoadingScreen() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-app-background">
+
+      <div className="flex flex-col items-center gap-4">
+
+        <LoaderCircle
+          size={36}
+          className="animate-spin text-brand-secondary"
+        />
+
+        <p className="text-sm font-medium text-app-muted">
+          Loading {companyConfig.shortName}...
+        </p>
+
+      </div>
+
+    </div>
+  )
+}
+
+type PortalPlaceholderProps = {
+  role: AccountRole
+  demo?: boolean
+}
+
+function PortalPlaceholder({
+  role,
+  demo = false
+}: PortalPlaceholderProps) {
+
+  const navigate = useNavigate()
+
+  const [signingOut, setSigningOut] = useState(false)
+  const [error, setError] = useState('')
+
+  async function handleSignOut() {
+
+    setSigningOut(true)
+    setError('')
+
+    try {
+
+      await signOut()
+      navigate('/', { replace: true })
+
+    } catch (err) {
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to sign out.'
+      )
+
+    } finally {
+
+      setSigningOut(false)
+
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-app-background">
+
+      <header className="border-b border-app-border bg-white">
+
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+
+          <div>
+
+            <p className="text-sm font-medium text-brand-secondary">
+              {companyConfig.shortName}
+            </p>
+
+            <h1 className="text-lg font-bold text-app-text">
+              {portalTitles[role]}
+            </h1>
+
+          </div>
+
+          {demo ? (
+
+            <Link
+              to="/"
+              className="inline-flex items-center gap-2 text-sm font-medium text-app-muted hover:text-brand-secondary"
+            >
+              <ArrowLeft size={17} />
+              Return to Login
+            </Link>
+
+          ) : (
+
+            <Button
+              variant="outline"
+              onClick={handleSignOut}
+              disabled={signingOut}
+            >
+
+              {signingOut ? (
+                <LoaderCircle
+                  size={17}
+                  className="animate-spin"
+                />
+              ) : (
+                <LogOut size={17} />
+              )}
+
+              {signingOut ? 'Signing out...' : 'Sign Out'}
+
+            </Button>
+
+          )}
+
+        </div>
+
+      </header>
+
+      <main className="mx-auto max-w-6xl space-y-6 p-6">
+
+        {demo && (
+
+          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
+            You are viewing a demonstration portal.
+            No live company records are accessible.
+          </div>
+
+        )}
+
+        {error && (
+
+          <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            {error}
+          </div>
+
+        )}
+
+        <PagePlaceholder
+          title={portalTitles[role]}
+          description="This portal is currently under development."
+        />
+
+      </main>
+
+    </div>
+  )
+}
+
+type ProtectedPortalProps = {
+  role: AccountRole
+  account: AccountState
+}
+
+function ProtectedPortal({
+  role,
+  account
+}: ProtectedPortalProps) {
+
+  if (account.status === 'loading') {
+    return <LoadingScreen />
+  }
+
+  if (account.status === 'signed-out') {
+    return <Navigate to="/" replace />
+  }
+
+  if (account.status === 'error') {
+
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-app-background p-6">
+
+        <div className="w-full max-w-md rounded-xl border border-app-border bg-white p-8">
+
+          <h1 className="text-xl font-bold text-app-text">
+            Unable to Access Portal
+          </h1>
+
+          <p className="mt-3 text-sm text-app-muted">
+            {account.message}
+          </p>
+
+          <Button
+            className="mt-6"
+            fullWidth
+            onClick={async () => {
+              await signOut()
+            }}
+          >
+            Return to Login
+          </Button>
+
+        </div>
+
+      </div>
+    )
+  }
+
+  if (account.membership.role !== role) {
+
+    return (
+      <Navigate
+        to={roleRoutes[account.membership.role]}
+        replace
+      />
+    )
+  }
+
+  return <Outlet />
+}
+
+type AdminRouteOptions = {
+  demo?: boolean
+  companyId?: string
+}
+
+function renderAdminRoutes({
+  demo = false,
+  companyId
+}: AdminRouteOptions) {
 
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
 
-      <div className="ticks"></div>
+      {/* Administration Dashboard */}
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+      <Route
+        index
+        element={<AdminDashboard />}
+      />
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+      {/* Jobs List */}
+
+      <Route
+        path="jobs"
+        element={
+          <JobsPage
+            key={demo ? 'demo' : companyId}
+            companyId={companyId}
+            demo={demo}
+          />
+        }
+      />
+
+      {/* Create Job */}
+
+      <Route
+        path="jobs/new"
+        element={
+          <JobEditorPage
+            companyId={companyId}
+            demo={demo}
+          />
+        }
+      />
+
+      {/* Individual Job Details */}
+
+      <Route
+        path="jobs/:jobId"
+        element={
+          <JobDetailsPage
+            companyId={companyId}
+            demo={demo}
+          />
+        }
+      />
+
+      {/* Edit Existing Job */}
+
+      <Route
+        path="jobs/:jobId/edit"
+        element={
+          <JobEditorPage
+            companyId={companyId}
+            demo={demo}
+          />
+        }
+      />
+
+      {/* Remaining Administration Modules */}
+
+      {adminModules.map(module => (
+
+        <Route
+          key={module.path}
+          path={module.path}
+          element={
+            <PagePlaceholder
+              title={module.title}
+              description={module.description}
+            />
+          }
+        />
+
+      ))}
+
+      <Route
+        path="*"
+        element={
+          <PagePlaceholder
+            title="Page Not Found"
+            description="The requested page could not be located."
+          />
+        }
+      />
+
     </>
   )
 }
 
-export default App
+export default function App() {
+
+  const account = useAccount()
+
+  const adminCompanyId =
+    account.status === 'authenticated' &&
+    account.membership.role === 'admin'
+      ? account.membership.companyId
+      : undefined
+
+  return (
+    <Routes>
+
+      {/* Login */}
+
+      <Route
+        path="/"
+        element={
+          account.status === 'loading'
+            ? <LoadingScreen />
+            : account.status === 'authenticated'
+              ? (
+                <Navigate
+                  to={roleRoutes[account.membership.role]}
+                  replace
+                />
+              )
+              : account.status === 'error'
+                ? (
+                  <ProtectedPortal
+                    role="admin"
+                    account={account}
+                  />
+                )
+                : <LoginPage />
+        }
+      />
+
+      {/* Authenticated Administration Portal */}
+
+      <Route
+        path="/admin"
+        element={
+          <ProtectedPortal
+            role="admin"
+            account={account}
+          />
+        }
+      >
+
+        <Route element={<AdminLayout />}>
+
+          {renderAdminRoutes({
+            companyId: adminCompanyId
+          })}
+
+        </Route>
+
+      </Route>
+
+      {/* Authenticated Employee Portal */}
+
+      <Route
+        path="/employee"
+        element={
+          <ProtectedPortal
+            role="employee"
+            account={account}
+          />
+        }
+      >
+
+        <Route
+          index
+          element={
+            <PortalPlaceholder role="employee" />
+          }
+        />
+
+      </Route>
+
+      {/* Authenticated Customer Portal */}
+
+      <Route
+        path="/customer"
+        element={
+          <ProtectedPortal
+            role="customer"
+            account={account}
+          />
+        }
+      >
+
+        <Route
+          index
+          element={
+            <PortalPlaceholder role="customer" />
+          }
+        />
+
+      </Route>
+
+      {/* Administration Demonstration */}
+
+      <Route
+        path="/demo/admin"
+        element={<AdminLayout demo />}
+      >
+
+        {renderAdminRoutes({
+          demo: true
+        })}
+
+      </Route>
+
+      {/* Employee Demonstration */}
+
+      <Route
+        path="/demo/employee"
+        element={
+          <PortalPlaceholder
+            role="employee"
+            demo
+          />
+        }
+      />
+
+      {/* Customer Demonstration */}
+
+      <Route
+        path="/demo/customer"
+        element={
+          <PortalPlaceholder
+            role="customer"
+            demo
+          />
+        }
+      />
+
+      {/* Fallback */}
+
+      <Route
+        path="*"
+        element={<Navigate to="/" replace />}
+      />
+
+    </Routes>
+  )
+}
