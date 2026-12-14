@@ -13,7 +13,6 @@ import {
 } from 'lucide-react'
 
 import { supabase } from '../../lib/supabase'
-
 import JobStatus from '../ui/JobStatus'
 
 import type {
@@ -56,79 +55,66 @@ function getActions(status: string): JobAction[] {
   switch (status) {
 
     case 'scheduled':
-
     case 'assigned':
-
     case 'dispatched':
 
       return [
-
         {
           status: 'en_route',
           label: 'Begin Travel',
           description:
             'Let management know you are traveling to the appointment.'
         }
-
       ]
 
     case 'en_route':
 
       return [
-
         {
           status: 'arrived',
           label: 'Confirm Arrival',
           description:
             'Confirm that you have safely arrived at the service location.'
         }
-
       ]
 
     case 'arrived':
 
       return [
-
         {
           status: 'in_progress',
           label: 'Begin Service',
           description:
             'Record the start of the overall service appointment.'
         }
-
       ]
 
     case 'in_progress':
 
       return [
-
         {
           status: 'quality_control',
           label: 'Submit for Quality Control',
           description:
             'Confirm that service work is finished and ready for management review.'
         },
-
         {
           status: 'paused',
           label: 'Pause Service',
           description:
             'Record a temporary interruption to the service.'
         }
-
       ]
 
     case 'paused':
 
       return [
-
         {
           status: 'in_progress',
           label: 'Resume Service',
           description:
             'Continue working on this appointment.'
         }
-
       ]
 
     default:
@@ -152,27 +138,21 @@ function ActionIcon({
   switch (status) {
 
     case 'en_route':
-
       return <Navigation size={21} />
 
     case 'arrived':
-
       return <MapPin size={21} />
 
     case 'in_progress':
-
       return <Play size={21} />
 
     case 'paused':
-
       return <Pause size={21} />
 
     case 'quality_control':
-
       return <ClipboardCheck size={21} />
 
     default:
-
       return <CheckCircle2 size={21} />
 
   }
@@ -205,51 +185,69 @@ export default function EmployeeJobWorkflow({
 
   const saving = pendingAction !== null
 
-  // ==========================================
+  // ========================================
+  // APPOINTMENT DIRECTIONS
+  // ========================================
+
+  const details = job.locationDetails ?? {}
+
+  const address = [
+    details.addressLine1,
+    details.addressLine2,
+    details.city,
+    details.state,
+    details.postalCode,
+    details.country
+  ].filter(Boolean).join(', ')
+
+  const destination = (
+    details.addressLine1?.trim()
+      ? address
+      : job.location || ''
+  ).trim()
+
+  const directionsUrl =
+    destination
+      ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=driving&dir_action=navigate`
+      : null
+
+  const showDirections = [
+    'scheduled',
+    'assigned',
+    'dispatched',
+    'en_route'
+  ].includes(job.status)
+
+  // ========================================
   // SUBMIT STATUS CHANGE
-  // ==========================================
+  // ========================================
 
   async function updateStatus(action: JobAction) {
 
     if (
-
       demo ||
-
       !companyId ||
-
       submissionLock.current ||
-
       error
-
     ) return
 
     submissionLock.current = true
 
     setPendingAction(action.status)
-
     setConfirming(null)
-
     setError('')
 
     try {
 
       const { data, error: requestError } =
         await supabase.rpc(
-
           'update_employee_job_status',
-
           {
-
             p_company_id: companyId,
-
             p_job_id: job.id,
-
             p_expected_status: job.status,
-
             p_new_status: action.status
-
           }
-
         )
 
       if (requestError) {
@@ -259,13 +257,9 @@ export default function EmployeeJobWorkflow({
       }
 
       if (
-
         !data ||
-
         data.jobId !== job.id ||
-
         data.status !== action.status
-
       ) {
 
         throw new Error(
@@ -274,21 +268,14 @@ export default function EmployeeJobWorkflow({
 
       }
 
-      // Reload the authoritative database record.
-      // Do not independently invent a local job status.
-
       onUpdated()
 
     } catch (err) {
 
       setError(
-
         err instanceof Error
-
           ? err.message
-
           : 'Unable to update the job status.'
-
       )
 
       submissionLock.current = false
@@ -315,7 +302,12 @@ export default function EmployeeJobWorkflow({
 
   }
 
+  // ========================================
+  // RENDER
+  // ========================================
+
   return (
+
     <section className="space-y-5 rounded-xl border border-app-border bg-white p-5">
 
       {/* WORKFLOW HEADER */}
@@ -424,25 +416,16 @@ export default function EmployeeJobWorkflow({
               <button
                 type="button"
                 disabled={
-
                   demo ||
-
                   !companyId ||
-
                   saving ||
-
                   Boolean(error)
-
                 }
                 onClick={() => requestAction(action)}
                 className={
-
                   action.status === 'paused'
-
                     ? secondary
-
                     : primary
-
                 }
               >
 
@@ -470,6 +453,85 @@ export default function EmployeeJobWorkflow({
             </div>
 
           ))}
+
+        </div>
+
+      )}
+
+      {/* GET DIRECTIONS */}
+
+      {showDirections && !demo && (
+
+        <div className="space-y-3">
+
+          {directionsUrl ? (
+
+            <>
+
+              <a
+                href={directionsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-brand-secondary bg-white px-4 py-4 text-sm font-semibold text-brand-secondary transition hover:bg-blue-50"
+              >
+
+                <Navigation size={21} />
+
+                Get Directions
+
+              </a>
+
+              <div className="flex items-start gap-2 rounded-lg bg-app-background p-3">
+
+                <MapPin
+                  size={18}
+                  className="mt-0.5 shrink-0 text-brand-secondary"
+                />
+
+                <div className="min-w-0">
+
+                  <p className="text-xs font-semibold text-app-text">
+
+                    {details.temporaryLocation
+                      ? 'Temporary Service Location'
+                      : 'Service Destination'}
+
+                  </p>
+
+                  <p className="mt-1 break-words text-xs leading-relaxed text-app-muted">
+
+                    {destination}
+
+                  </p>
+
+                </div>
+
+              </div>
+
+              <p className="px-1 text-xs text-app-muted">
+
+                Opens Google Maps for driving directions.
+                Verify the destination before departure.
+
+              </p>
+
+            </>
+
+          ) : (
+
+            <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+
+              <AlertCircle
+                size={18}
+                className="shrink-0"
+              />
+
+              No service address is available.
+              Contact management before traveling.
+
+            </div>
+
+          )}
 
         </div>
 
@@ -548,7 +610,7 @@ export default function EmployeeJobWorkflow({
 
       )}
 
-      {/* CLOSED JOB */}
+      {/* COMPLETED JOB */}
 
       {job.status === 'completed' && (
 
@@ -561,6 +623,8 @@ export default function EmployeeJobWorkflow({
         </div>
 
       )}
+
+      {/* CANCELLED JOB */}
 
       {job.status === 'cancelled' && (
 
@@ -596,6 +660,7 @@ export default function EmployeeJobWorkflow({
       </p>
 
     </section>
+
   )
 
 }

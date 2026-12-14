@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import {
   Wrench,
@@ -6,6 +6,10 @@ import {
   LoaderCircle,
   AlertCircle,
   RefreshCw,
+  CheckCircle2,
+  Circle,
+  ShoppingBasket,
+  LockKeyhole,
   ClipboardList
 } from 'lucide-react'
 
@@ -14,6 +18,8 @@ import { supabase } from '../../lib/supabase'
 // ==========================================
 // TYPES
 // ==========================================
+
+type ReadinessState = 'have' | 'need' | 'pending'
 
 type EquipmentItem = {
   id: string
@@ -27,12 +33,38 @@ type EquipmentItem = {
   sortOrder: number
 }
 
+type EquipmentCheck = {
+  requirementId: string
+  checkedAt: string
+  requestedAt: string | null
+  updatedAt: string
+}
+
+type EquipmentRequest = {
+  requirementId: string
+  requestedAt: string
+  updatedAt: string
+}
+
+type EmployeeReadiness = {
+  employeeId: string
+  employeeName: string
+  assignmentRole: string
+  employmentStatus: string
+  checks: EquipmentCheck[]
+  requests: EquipmentRequest[]
+}
+
 type EquipmentData = {
   jobId: string
   configured: boolean
   templateId: string | null
   version: number | null
+  viewerRole: 'admin' | 'employee'
+  viewerEmployeeId: string | null
+  canEdit: boolean
   equipment: EquipmentItem[]
+  employees: EmployeeReadiness[]
 }
 
 type Props = {
@@ -48,6 +80,125 @@ type LoadResult = {
 }
 
 // ==========================================
+// STYLING
+// ==========================================
+
+const panel =
+  'space-y-4 rounded-xl border border-app-border bg-white p-5'
+
+const baseOption =
+  'flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border px-2 py-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60'
+
+const inactiveOption =
+  'border-app-border bg-white text-app-muted hover:bg-app-background'
+
+// ==========================================
+// FORMATTING
+// ==========================================
+
+function formatDateTime(value: string) {
+
+  const date = new Date(value)
+
+  if (!Number.isFinite(date.getTime())) {
+    return 'Time unavailable'
+  }
+
+  return date.toLocaleString('en-US', {
+    timeZone: 'America/New_York',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  })
+
+}
+
+function formatQuantity(item: EquipmentItem) {
+
+  if (item.quantity === null) {
+    return 'As needed'
+  }
+
+  return `${item.quantity}${item.unit ? ` ${item.unit}` : ''}`
+
+}
+
+function getReadinessState(
+  itemId: string,
+  employee?: EmployeeReadiness
+): ReadinessState {
+
+  if (
+    employee?.checks.some(
+      check => check.requirementId === itemId
+    )
+  ) {
+    return 'have'
+  }
+
+  if (
+    employee?.requests.some(
+      request => request.requirementId === itemId
+    )
+  ) {
+    return 'need'
+  }
+
+  return 'pending'
+
+}
+
+// ==========================================
+// VALIDATE DATABASE RESPONSE
+// ==========================================
+
+function validateResponse(
+  data: unknown,
+  jobId: string
+): EquipmentData {
+
+  const response = data as EquipmentData
+
+  if (
+    !response ||
+    response.jobId !== jobId ||
+    typeof response.configured !== 'boolean' ||
+    typeof response.canEdit !== 'boolean' ||
+    response.viewerRole !== 'employee' ||
+    !response.viewerEmployeeId ||
+    !Array.isArray(response.equipment) ||
+    !Array.isArray(response.employees)
+  ) {
+
+    throw new Error(
+      'Invalid equipment readiness response.'
+    )
+
+  }
+
+  const employee = response.employees.find(
+    item =>
+      item.employeeId === response.viewerEmployeeId
+  )
+
+  if (
+    !employee ||
+    !Array.isArray(employee.checks) ||
+    !Array.isArray(employee.requests)
+  ) {
+
+    throw new Error(
+      'Your equipment readiness records are unavailable.'
+    )
+
+  }
+
+  return response
+
+}
+
+// ==========================================
 // MAIN COMPONENT
 // ==========================================
 
@@ -57,16 +208,44 @@ export default function EmployeeJobEquipment({
   demo = false
 }: Props) {
 
-  const [revision, setRevision] = useState(0)
+  const [revision, setRevision] =
+    useState(0)
 
   const [result, setResult] =
     useState<LoadResult | null>(null)
+
+  const [savingItem, setSavingItem] =
+    useState<string | null>(null)
+
+  const [saveError, setSaveError] =
+    useState('')
+
+  const [message, setMessage] =
+    useState('')
+
+  const mounted = useRef(false)
+
+  const actionLock = useRef(false)
 
   const requestKey =
     `${companyId ?? ''}:${jobId}:${revision}`
 
   // ========================================
-  // LOAD ASSIGNED EQUIPMENT
+  // COMPONENT LIFECYCLE
+  // ========================================
+
+  useEffect(() => {
+
+    mounted.current = true
+
+    return () => {
+      mounted.current = false
+    }
+
+  }, [])
+
+  // ========================================
+  // LOAD EQUIPMENT AND SAVED READINESS
   // ========================================
 
   useEffect(() => {
@@ -81,10 +260,11 @@ export default function EmployeeJobEquipment({
 
         const { data, error } =
           await supabase.rpc(
-            'get_employee_job_equipment',
+            'manage_job_equipment_readiness',
             {
               p_company_id: companyId,
-              p_job_id: jobId
+              p_job_id: jobId,
+              p_action: 'read'
             }
           )
 
@@ -92,20 +272,8 @@ export default function EmployeeJobEquipment({
           throw new Error(error.message)
         }
 
-        const response = data as EquipmentData
-
-        if (
-          !response ||
-          response.jobId !== jobId ||
-          typeof response.configured !== 'boolean' ||
-          !Array.isArray(response.equipment)
-        ) {
-
-          throw new Error(
-            'Invalid equipment configuration response.'
-          )
-
-        }
+        const response =
+          validateResponse(data, jobId)
 
         if (!active) return
 
@@ -113,6 +281,8 @@ export default function EmployeeJobEquipment({
           key: requestKey,
           data: response
         })
+
+        setSaveError('')
 
       } catch (err) {
 
@@ -124,7 +294,7 @@ export default function EmployeeJobEquipment({
           error:
             err instanceof Error
               ? err.message
-              : 'Unable to load equipment requirements.'
+              : 'Unable to load equipment readiness.'
         })
 
       }
@@ -153,7 +323,7 @@ export default function EmployeeJobEquipment({
     Boolean(companyId) &&
     result?.key !== requestKey
 
-  const error =
+  const loadError =
     result?.key === requestKey
       ? result.error
       : undefined
@@ -161,16 +331,190 @@ export default function EmployeeJobEquipment({
   const equipment =
     configuration?.equipment ?? []
 
-  const requiredCount =
-    equipment.filter(item => item.required).length
+  const employee =
+    configuration?.employees.find(
+      item =>
+        item.employeeId ===
+        configuration.viewerEmployeeId
+    )
+
+  const canEdit =
+    Boolean(configuration?.canEdit) &&
+    !demo &&
+    !loading &&
+    Boolean(employee) &&
+    !saveError
+
+  const busy = savingItem !== null
 
   // ========================================
-  // EQUIPMENT SECTION
+  // READINESS CALCULATIONS
+  // ========================================
+
+  const confirmedItems =
+    equipment.filter(
+      item =>
+        getReadinessState(
+          item.id,
+          employee
+        ) === 'have'
+    )
+
+  const requestedItems =
+    equipment.filter(
+      item =>
+        getReadinessState(
+          item.id,
+          employee
+        ) === 'need'
+    )
+
+  const pendingItems =
+    equipment.filter(
+      item =>
+        getReadinessState(
+          item.id,
+          employee
+        ) === 'pending'
+    )
+
+  const requiredItems =
+    equipment.filter(item => item.required)
+
+  const confirmedRequiredItems =
+    requiredItems.filter(
+      item =>
+        getReadinessState(
+          item.id,
+          employee
+        ) === 'have'
+    )
+
+  const requiredCount =
+    requiredItems.length
+
+  const remainingRequired =
+    requiredCount -
+    confirmedRequiredItems.length
+
+  const readinessPercent =
+    requiredCount > 0
+      ? Math.round(
+          confirmedRequiredItems.length /
+          requiredCount * 100
+        )
+      : 100
+
+  const ready =
+    Boolean(configuration?.configured) &&
+    remainingRequired === 0
+
+  // ========================================
+  // REFRESH EQUIPMENT
+  // ========================================
+
+  function refresh() {
+
+    if (busy || loading || actionLock.current) return
+
+    setSaveError('')
+    setMessage('')
+
+    setRevision(previous => previous + 1)
+
+  }
+
+  // ========================================
+  // SAVE EQUIPMENT READINESS
+  // ========================================
+
+  async function updateReadiness(
+    item: EquipmentItem,
+    state: ReadinessState
+  ) {
+
+    if (
+      !companyId ||
+      !configuration ||
+      !canEdit ||
+      actionLock.current
+    ) return
+
+    const currentState =
+      getReadinessState(item.id, employee)
+
+    if (currentState === state) return
+
+    actionLock.current = true
+
+    setSavingItem(item.id)
+    setSaveError('')
+    setMessage('')
+
+    try {
+
+      const { data, error } =
+        await supabase.rpc(
+          'manage_job_equipment_readiness',
+          {
+            p_company_id: companyId,
+            p_job_id: jobId,
+            p_action: state,
+            p_requirement_id: item.id
+          }
+        )
+
+      if (error) {
+        throw new Error(error.message)
+      }
+
+      const response =
+        validateResponse(data, jobId)
+
+      if (!mounted.current) return
+
+      setResult({
+        key: requestKey,
+        data: response
+      })
+
+      setMessage(
+        state === 'have'
+          ? `${item.name} confirmed.`
+          : state === 'need'
+            ? `${item.name} added to your pickup list.`
+            : `${item.name} reset to pending.`
+      )
+
+    } catch (err) {
+
+      if (!mounted.current) return
+
+      setSaveError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to save equipment readiness.'
+      )
+
+    } finally {
+
+      actionLock.current = false
+
+      if (mounted.current) {
+        setSavingItem(null)
+      }
+
+    }
+
+  }
+
+  // ========================================
+  // RENDER
   // ========================================
 
   return (
 
-    <section className="space-y-4 rounded-xl border border-app-border bg-white p-5">
+    <section className={panel}>
 
       {/* HEADER */}
 
@@ -179,15 +523,25 @@ export default function EmployeeJobEquipment({
         <div className="flex items-center gap-3">
 
           <Wrench
-            size={21}
+            size={22}
             className="shrink-0 text-brand-secondary"
           />
 
-          <h2 className="text-lg font-semibold text-app-text">
+          <div>
 
-            Equipment & Supplies
+            <h2 className="text-lg font-semibold text-app-text">
 
-          </h2>
+              Equipment & Supplies
+
+            </h2>
+
+            <p className="mt-1 text-xs text-app-muted">
+
+              Individual equipment preparation
+
+            </p>
+
+          </div>
 
         </div>
 
@@ -196,15 +550,13 @@ export default function EmployeeJobEquipment({
           <button
             type="button"
             aria-label="Refresh equipment"
-            disabled={loading}
-            onClick={() =>
-              setRevision(previous => previous + 1)
-            }
-            className="rounded-lg p-2 text-app-muted hover:bg-app-background disabled:opacity-40"
+            disabled={loading || busy}
+            onClick={refresh}
+            className="rounded-lg p-2 text-brand-secondary hover:bg-app-background disabled:opacity-40"
           >
 
             <RefreshCw
-              size={17}
+              size={18}
               className={loading ? 'animate-spin' : ''}
             />
 
@@ -220,8 +572,8 @@ export default function EmployeeJobEquipment({
 
         <p className="rounded-lg bg-app-background p-4 text-sm text-app-muted">
 
-          Equipment requirements are available on
-          assigned company appointments.
+          Sign in to an employee account to confirm
+          and request equipment for your appointments.
 
         </p>
 
@@ -250,39 +602,48 @@ export default function EmployeeJobEquipment({
             className="animate-spin text-brand-secondary"
           />
 
-          Loading equipment requirements...
+          Loading equipment readiness...
 
         </div>
 
       )}
 
-      {/* ERROR */}
+      {/* LOAD ERROR */}
 
-      {error && (
+      {loadError && (
 
         <div
           role="alert"
-          className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+          className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
         >
 
-          <AlertCircle
-            size={19}
-            className="shrink-0"
-          />
+          <div className="flex items-center gap-2">
 
-          <div>
+            <AlertCircle size={19} />
 
-            <p className="font-medium">
+            <p className="font-semibold">
 
               Unable to load equipment
 
             </p>
 
-            <p className="mt-1 text-xs">
-              {error}
-            </p>
-
           </div>
+
+          <p className="mt-2 text-xs">
+
+            {loadError}
+
+          </p>
+
+          <button
+            type="button"
+            onClick={refresh}
+            className="mt-3 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold"
+          >
+
+            Try Again
+
+          </button>
 
         </div>
 
@@ -297,11 +658,11 @@ export default function EmployeeJobEquipment({
           <div className="flex items-center gap-2">
 
             <ClipboardList
-              size={18}
+              size={19}
               className="text-app-muted"
             />
 
-            <p className="text-sm font-medium text-app-text">
+            <p className="text-sm font-semibold text-app-text">
 
               No Equipment Configuration Assigned
 
@@ -311,11 +672,10 @@ export default function EmployeeJobEquipment({
 
           <p className="mt-2 text-xs leading-relaxed text-app-muted">
 
-            Management has not assigned a published
-            equipment configuration to this appointment.
+            This appointment does not have a published
+            equipment configuration.
 
-            Follow the existing service instructions
-            and confirm requirements with management.
+            Confirm equipment requirements with management.
 
           </p>
 
@@ -331,26 +691,67 @@ export default function EmployeeJobEquipment({
 
           <p className="text-sm leading-relaxed text-app-muted">
 
-            Review the equipment and supplies required
-            for this service before beginning work.
+            Review the equipment required for this appointment.
+
+            Select Have it for equipment you already have,
+            or Need it for items you need to collect
+            from the equipment box.
 
           </p>
 
-          {/* SUMMARY */}
+          {/* EMPLOYEE INFORMATION */}
 
-          <div className="grid grid-cols-2 gap-3">
+          {employee && (
 
             <div className="rounded-lg bg-app-background p-3">
 
               <p className="text-xs text-app-muted">
 
-                Equipment Items
+                Equipment preparation for
 
               </p>
 
-              <p className="mt-1 text-xl font-bold text-brand-primary">
+              <p className="mt-1 text-sm font-semibold text-app-text">
 
-                {equipment.length}
+                {employee.employeeName}
+
+              </p>
+
+            </div>
+
+          )}
+
+          {/* READINESS SUMMARY */}
+
+          <div className="grid grid-cols-3 gap-2">
+
+            <div className="rounded-lg border border-green-100 bg-green-50 p-3">
+
+              <p className="text-xs font-medium text-green-700">
+
+                Have it
+
+              </p>
+
+              <p className="mt-1 text-2xl font-bold text-green-800">
+
+                {confirmedItems.length}
+
+              </p>
+
+            </div>
+
+            <div className="rounded-lg border border-amber-100 bg-amber-50 p-3">
+
+              <p className="text-xs font-medium text-amber-700">
+
+                Need it
+
+              </p>
+
+              <p className="mt-1 text-2xl font-bold text-amber-800">
+
+                {requestedItems.length}
 
               </p>
 
@@ -358,15 +759,15 @@ export default function EmployeeJobEquipment({
 
             <div className="rounded-lg bg-app-background p-3">
 
-              <p className="text-xs text-app-muted">
+              <p className="text-xs font-medium text-app-muted">
 
-                Required Items
+                Pending
 
               </p>
 
-              <p className="mt-1 text-xl font-bold text-brand-primary">
+              <p className="mt-1 text-2xl font-bold text-app-text">
 
-                {requiredCount}
+                {pendingItems.length}
 
               </p>
 
@@ -374,45 +775,192 @@ export default function EmployeeJobEquipment({
 
           </div>
 
-          {/* EMPTY CONFIGURATION */}
+          {/* REQUIRED EQUIPMENT PROGRESS */}
 
-          {equipment.length === 0 && (
+          <div className="space-y-3 rounded-xl border border-app-border p-4">
 
-            <p className="rounded-lg bg-app-background p-4 text-sm text-app-muted">
+            <div className="flex items-center justify-between">
 
-              No equipment items are listed in the
-              assigned configuration.
+              <p className="text-sm font-semibold text-app-text">
+
+                Equipment Readiness
+
+              </p>
+
+              <p
+                className={`text-xl font-bold ${
+                  ready
+                    ? 'text-green-700'
+                    : 'text-brand-primary'
+                }`}
+              >
+
+                {readinessPercent}%
+
+              </p>
+
+            </div>
+
+            <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+
+              <div
+                className={`h-full rounded-full transition-all ${
+                  ready
+                    ? 'bg-green-600'
+                    : 'bg-brand-secondary'
+                }`}
+                style={{
+                  width: `${readinessPercent}%`
+                }}
+              />
+
+            </div>
+
+            <p className="text-xs text-app-muted">
+
+              {confirmedRequiredItems.length} of {requiredCount}
+              {' '}required items confirmed.
 
             </p>
 
+            {ready ? (
+
+              <div className="flex items-center gap-2 rounded-lg bg-green-50 p-3 text-sm font-medium text-green-700">
+
+                <CheckCircle2
+                  size={19}
+                  className="shrink-0"
+                />
+
+                All required equipment confirmed.
+
+              </div>
+
+            ) : (
+
+              <p className="text-xs text-amber-700">
+
+                {remainingRequired} required equipment
+                {remainingRequired === 1 ? ' item' : ' items'}
+                {' '}remaining.
+
+              </p>
+
+            )}
+
+          </div>
+
+          {/* LOCKED APPOINTMENT */}
+
+          {!configuration.canEdit && (
+
+            <div className="flex items-start gap-2 rounded-lg bg-app-background p-3 text-xs text-app-muted">
+
+              <LockKeyhole
+                size={18}
+                className="shrink-0"
+              />
+
+              Equipment readiness is read-only
+              for this appointment.
+
+            </div>
+
           )}
 
-          {/* EQUIPMENT ITEMS */}
+          {/* SAVE ERROR */}
 
-          <div className="divide-y divide-app-border rounded-xl border border-app-border">
+          {saveError && (
 
-            {equipment.map(item => (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+            >
 
-              <div
-                key={item.id}
-                className="flex items-start gap-3 p-3 sm:p-4"
+              <div className="flex items-center gap-2">
+
+                <AlertCircle
+                  size={19}
+                  className="shrink-0"
+                />
+
+                Unable to save equipment readiness.
+
+              </div>
+
+              <p className="mt-2 text-xs">
+
+                {saveError}
+
+              </p>
+
+              <p className="mt-2 text-xs">
+
+                Refresh to verify the latest saved selection.
+
+              </p>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={refresh}
+                className="mt-3 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold"
               >
 
-                {/* EQUIPMENT ICON */}
+                Refresh Equipment
 
-                <div className="shrink-0 rounded-lg bg-app-background p-3 text-brand-secondary">
+              </button>
 
-                  {item.type === 'consumable'
-                    ? <Package size={19} />
-                    : <Wrench size={19} />}
+            </div>
 
-                </div>
+          )}
 
-                {/* EQUIPMENT INFORMATION */}
+          {/* PICKUP LIST */}
 
-                <div className="min-w-0 flex-1">
+          <div className="space-y-3 rounded-xl border border-app-border bg-app-background p-4">
 
-                  <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
+
+              <ShoppingBasket
+                size={21}
+                className="text-brand-secondary"
+              />
+
+              <h3 className="font-semibold text-app-text">
+
+                Equipment Box Pickup List
+
+              </h3>
+
+            </div>
+
+            <p className="text-xs leading-relaxed text-app-muted">
+
+              Collect these items before beginning this appointment.
+
+              Once collected, select Have it to confirm possession.
+
+            </p>
+
+            {requestedItems.length === 0 ? (
+
+              <p className="rounded-lg bg-white p-3 text-sm text-app-muted">
+
+                No outstanding equipment requests
+                for this appointment.
+
+              </p>
+
+            ) : (
+
+              requestedItems.map(item => (
+
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-app-border bg-white p-3"
+                >
+
+                  <div className="min-w-0 flex-1">
 
                     <p className="break-words text-sm font-semibold text-app-text">
 
@@ -420,41 +968,202 @@ export default function EmployeeJobEquipment({
 
                     </p>
 
-                    <span
-                      className={`rounded-full px-2 py-1 text-[10px] font-medium ${
-                        item.required
-                          ? 'bg-blue-50 text-blue-800'
-                          : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
+                    <p className="mt-1 text-xs text-app-muted">
 
-                      {item.required
-                        ? 'Required'
-                        : 'Optional'}
+                      Quantity: {formatQuantity(item)}
 
-                    </span>
+                    </p>
 
                   </div>
 
-                  <p className="mt-1 text-xs text-app-muted">
+                  <button
+                    type="button"
+                    disabled={!canEdit || busy}
+                    onClick={() =>
+                      void updateReadiness(item, 'have')
+                    }
+                    className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-semibold text-green-700 disabled:opacity-50"
+                  >
 
-                    {item.type === 'consumable'
-                      ? 'Consumable'
-                      : 'Reusable equipment'}
+                    {savingItem === item.id ? (
 
-                  </p>
+                      <LoaderCircle
+                        size={16}
+                        className="animate-spin"
+                      />
 
-                  <p className="mt-1 text-xs font-medium text-app-text">
+                    ) : (
 
-                    {item.quantity !== null
-                      ? `Quantity: ${item.quantity}${item.unit ? ` ${item.unit}` : ''}`
-                      : 'Quantity: As needed'}
+                      <CheckCircle2 size={16} />
 
-                  </p>
+                    )}
+
+                    Collected / Have it
+
+                  </button>
+
+                </div>
+
+              ))
+
+            )}
+
+          </div>
+
+          {/* EQUIPMENT CHECKLIST */}
+
+          <div className="space-y-3">
+
+            <h3 className="font-semibold text-app-text">
+
+              Required Equipment & Products
+
+            </h3>
+
+            {equipment.length === 0 && (
+
+              <p className="text-sm text-app-muted">
+
+                No equipment items are listed.
+
+              </p>
+
+            )}
+
+            {equipment.map(item => {
+
+              const state =
+                getReadinessState(
+                  item.id,
+                  employee
+                )
+
+              const confirmation =
+                employee?.checks.find(
+                  check =>
+                    check.requirementId === item.id
+                )
+
+              const request =
+                employee?.requests.find(
+                  entry =>
+                    entry.requirementId === item.id
+                )
+
+              const isSaving =
+                savingItem === item.id
+
+              const disabled =
+                !canEdit || busy
+
+              return (
+
+                <article
+                  key={item.id}
+                  className={`space-y-3 rounded-xl border p-4 ${
+                    state === 'have'
+                      ? 'border-green-200 bg-green-50/30'
+                      : state === 'need'
+                        ? 'border-amber-200 bg-amber-50/30'
+                        : 'border-app-border bg-white'
+                  }`}
+                >
+
+                  {/* EQUIPMENT INFORMATION */}
+
+                  <div className="flex items-start gap-3">
+
+                    <div className="shrink-0 rounded-lg bg-app-background p-3 text-brand-secondary">
+
+                      {item.type === 'tool'
+                        ? <Wrench size={20} />
+                        : <Package size={20} />}
+
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+
+                      <div className="flex flex-wrap items-center gap-2">
+
+                        <h4 className="break-words text-sm font-semibold text-app-text">
+
+                          {item.name}
+
+                        </h4>
+
+                        <span
+                          className={`rounded-full px-2 py-1 text-[10px] font-medium ${
+                            item.required
+                              ? 'bg-blue-50 text-blue-800'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+
+                          {item.required
+                            ? 'Required'
+                            : 'Optional'}
+
+                        </span>
+
+                      </div>
+
+                      <p className="mt-1 text-xs text-app-muted">
+
+                        {item.type === 'tool'
+                          ? 'Reusable equipment'
+                          : 'Consumable'}
+
+                      </p>
+
+                      <p className="mt-1 text-xs font-medium text-app-text">
+
+                        Quantity: {formatQuantity(item)}
+
+                      </p>
+
+                    </div>
+
+                    <div className="shrink-0">
+
+                      {isSaving ? (
+
+                        <LoaderCircle
+                          size={21}
+                          className="animate-spin text-brand-secondary"
+                        />
+
+                      ) : state === 'have' ? (
+
+                        <CheckCircle2
+                          size={21}
+                          className="text-green-600"
+                        />
+
+                      ) : state === 'need' ? (
+
+                        <ShoppingBasket
+                          size={21}
+                          className="text-amber-600"
+                        />
+
+                      ) : (
+
+                        <Circle
+                          size={21}
+                          className="text-slate-400"
+                        />
+
+                      )}
+
+                    </div>
+
+                  </div>
+
+                  {/* ITEM INSTRUCTIONS */}
 
                   {item.instructions && (
 
-                    <p className="mt-2 whitespace-pre-wrap rounded-lg bg-app-background p-2 text-xs leading-relaxed text-app-muted">
+                    <p className="whitespace-pre-wrap rounded-lg bg-app-background p-3 text-xs leading-relaxed text-app-muted">
 
                       {item.instructions}
 
@@ -462,17 +1171,165 @@ export default function EmployeeJobEquipment({
 
                   )}
 
-                </div>
+                  {/* READINESS BUTTONS */}
 
-              </div>
+                  <div
+                    className="flex gap-2"
+                    role="group"
+                    aria-label={`Equipment readiness for ${item.name}`}
+                  >
 
-            ))}
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      aria-pressed={state === 'have'}
+                      onClick={() =>
+                        void updateReadiness(item, 'have')
+                      }
+                      className={`${baseOption} ${
+                        state === 'have'
+                          ? 'border-green-600 bg-green-600 text-white'
+                          : inactiveOption
+                      }`}
+                    >
+
+                      <CheckCircle2 size={15} />
+
+                      Have it
+
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      aria-pressed={state === 'need'}
+                      onClick={() =>
+                        void updateReadiness(item, 'need')
+                      }
+                      className={`${baseOption} ${
+                        state === 'need'
+                          ? 'border-amber-600 bg-amber-600 text-white'
+                          : inactiveOption
+                      }`}
+                    >
+
+                      <Package size={15} />
+
+                      Need it
+
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      aria-pressed={state === 'pending'}
+                      onClick={() =>
+                        void updateReadiness(item, 'pending')
+                      }
+                      className={`${baseOption} ${
+                        state === 'pending'
+                          ? 'border-slate-500 bg-slate-500 text-white'
+                          : inactiveOption
+                      }`}
+                    >
+
+                      <Circle size={15} />
+
+                      Pending
+
+                    </button>
+
+                  </div>
+
+                  {/* CONFIRMATION TIMESTAMP */}
+
+                  {state === 'have' && confirmation && (
+
+                    <p className="text-xs text-green-700">
+
+                      Confirmed {formatDateTime(
+                        confirmation.checkedAt
+                      )}
+
+                    </p>
+
+                  )}
+
+                  {/* REQUEST TIMESTAMP */}
+
+                  {state === 'need' && request && (
+
+                    <p className="text-xs text-amber-700">
+
+                      Requested {formatDateTime(
+                        request.requestedAt
+                      )}
+
+                      {' · Collect from equipment box'}
+
+                    </p>
+
+                  )}
+
+                  {state === 'pending' && (
+
+                    <p className="text-xs text-app-muted">
+
+                      Equipment not yet reviewed.
+
+                    </p>
+
+                  )}
+
+                </article>
+
+              )
+
+            })}
 
           </div>
 
-          {/* VERSION INFORMATION */}
+          {/* SAVE STATUS */}
 
-          <div className="space-y-1 border-t border-app-border pt-3">
+          {busy && (
+
+            <div
+              role="status"
+              className="flex items-center gap-2 rounded-lg bg-app-background p-3 text-xs text-app-muted"
+            >
+
+              <LoaderCircle
+                size={17}
+                className="animate-spin"
+              />
+
+              Saving equipment readiness...
+
+            </div>
+
+          )}
+
+          {message && !busy && !saveError && (
+
+            <div
+              role="status"
+              className="flex items-center gap-2 rounded-lg bg-green-50 p-3 text-xs text-green-700"
+            >
+
+              <CheckCircle2
+                size={18}
+                className="shrink-0"
+              />
+
+              {message}
+
+            </div>
+
+          )}
+
+          {/* CONFIGURATION INFORMATION */}
+
+          <div className="space-y-2 border-t border-app-border pt-3">
 
             <p className="text-xs text-app-muted">
 
@@ -480,18 +1337,19 @@ export default function EmployeeJobEquipment({
 
             </p>
 
-            <p className="text-xs text-app-muted">
+            <p className="text-xs leading-relaxed text-app-muted">
 
-              Requirements are automatically loaded
-              from the management-approved service
-              configuration assigned to this appointment.
+              Equipment requirements are provided by management.
+
+              Your selections are saved automatically
+              and are specific to your assigned appointment.
 
             </p>
 
-            <p className="text-xs text-app-muted">
+            <p className="text-xs leading-relaxed text-app-muted">
 
-              Equipment readiness confirmations
-              will be enabled in the next update.
+              Management can review your equipment confirmations
+              and outstanding equipment requests.
 
             </p>
 
