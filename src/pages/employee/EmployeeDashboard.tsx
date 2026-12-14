@@ -83,7 +83,6 @@ const timezone = companyConfig.settings.timezone
 // ==========================================
 
 function formatDate(value: string | null) {
-
   if (!value) return 'Not recorded'
 
   const date = new Date(value)
@@ -98,11 +97,9 @@ function formatDate(value: string | null) {
     month: 'short',
     day: 'numeric'
   })
-
 }
 
 function formatTime(value: string | null) {
-
   if (!value) return 'Not recorded'
 
   const date = new Date(value)
@@ -116,11 +113,9 @@ function formatTime(value: string | null) {
     hour: 'numeric',
     minute: '2-digit'
   })
-
 }
 
 function formatDuration(minutes: number | null) {
-
   if (
     minutes === null ||
     !Number.isFinite(minutes)
@@ -129,7 +124,6 @@ function formatDuration(minutes: number | null) {
   }
 
   const hours = Math.floor(minutes / 60)
-
   const remainder = minutes % 60
 
   if (!hours) {
@@ -137,11 +131,9 @@ function formatDuration(minutes: number | null) {
   }
 
   return `${hours} hr${remainder ? ` ${remainder} min` : ''}`
-
 }
 
 function readable(value: string | null | undefined) {
-
   if (!value) return 'Not recorded'
 
   return value
@@ -149,38 +141,30 @@ function readable(value: string | null | undefined) {
     .replace(/\b\w/g, character =>
       character.toUpperCase()
     )
-
 }
 
 function yesNo(value: boolean | null | undefined) {
-
   if (value === true) return 'Yes'
-
   if (value === false) return 'No'
 
   return 'Not recorded'
-
 }
 
 function formatInitials(name: string) {
-
   return name
     .trim()
     .split(/\s+/)
     .slice(0, 2)
     .map(part => part.charAt(0).toUpperCase())
     .join('') || 'E'
-
 }
 
 function sortJobs(jobs: EmployeeJob[]) {
-
   return [...jobs].sort(
     (a, b) =>
       Date.parse(a.scheduledStart) -
       Date.parse(b.scheduledStart)
   )
-
 }
 
 // ==========================================
@@ -192,7 +176,6 @@ function ErrorMessage({
 }: {
   message: string
 }) {
-
   if (!message) return null
 
   return (
@@ -200,14 +183,10 @@ function ErrorMessage({
       role="alert"
       className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
     >
-
       <AlertCircle size={20} className="shrink-0" />
-
       {message}
-
     </div>
   )
-
 }
 
 function Section({
@@ -219,7 +198,6 @@ function Section({
   icon?: ReactNode
   children: ReactNode
 }) {
-
   return (
     <section className={panel}>
 
@@ -241,7 +219,6 @@ function Section({
 
     </section>
   )
-
 }
 
 function InformationRow({
@@ -251,25 +228,19 @@ function InformationRow({
   label: string
   value: string
 }) {
-
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-app-border py-3 last:border-b-0">
 
       <p className="text-sm text-app-muted">
-
         {label}
-
       </p>
 
       <p className="max-w-full break-words text-sm font-medium text-app-text">
-
         {value}
-
       </p>
 
     </div>
   )
-
 }
 
 function Note({
@@ -279,27 +250,21 @@ function Note({
   label: string
   value: string | null | undefined
 }) {
-
   if (!value) return null
 
   return (
     <div className="rounded-lg bg-app-background p-4">
 
       <p className="text-sm font-semibold text-app-text">
-
         {label}
-
       </p>
 
       <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-app-muted">
-
         {value}
-
       </p>
 
     </div>
   )
-
 }
 
 // ==========================================
@@ -313,16 +278,13 @@ function AppointmentCard({
   job: EmployeeJob
   onOpen: () => void
 }) {
-
   return (
     <article className={panel}>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
 
         <p className="text-xs font-medium text-brand-secondary">
-
           JOB #{job.jobNumber}
-
         </p>
 
         <JobStatus status={job.status} />
@@ -332,17 +294,13 @@ function AppointmentCard({
       <div className="mt-4 flex items-start gap-3">
 
         <div className="shrink-0 rounded-xl bg-app-background p-3 text-brand-secondary">
-
           <Ship size={25} />
-
         </div>
 
         <div className="min-w-0">
 
           <h3 className="break-words text-xl font-bold text-app-text">
-
             {job.vesselName}
-
           </h3>
 
           <p className="mt-1 text-sm text-app-muted">
@@ -356,9 +314,7 @@ function AppointmentCard({
           </p>
 
           <p className="mt-1 text-xs text-app-muted">
-
             {job.customerName}
-
           </p>
 
         </div>
@@ -377,13 +333,9 @@ function AppointmentCard({
           <div>
 
             <p className="font-medium text-app-text">
-
               {formatDate(job.scheduledStart)}
-
               {' | '}
-
               {formatTime(job.scheduledStart)}
-
             </p>
 
             <p className="mt-1 text-xs text-app-muted">
@@ -406,9 +358,7 @@ function AppointmentCard({
           />
 
           <p className="break-words">
-
             {job.location || 'Location not recorded'}
-
           </p>
 
         </div>
@@ -420,16 +370,12 @@ function AppointmentCard({
         onClick={onOpen}
         className={`${secondary} mt-5 w-full justify-between`}
       >
-
         View Appointment
-
         <ChevronRight size={18} />
-
       </button>
 
     </article>
   )
-
 }
 
 // ==========================================
@@ -447,22 +393,17 @@ function AppointmentList({
   emptyMessage: string
   onOpen: (id: string) => void
 }) {
-
   return (
     <section className="space-y-3">
 
       <div className="flex items-center justify-between gap-3">
 
         <h2 className="text-lg font-semibold text-app-text">
-
           {title}
-
         </h2>
 
         <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-app-muted">
-
           {jobs.length}
-
         </span>
 
       </div>
@@ -472,9 +413,7 @@ function AppointmentList({
         <div className={panel}>
 
           <p className="text-sm text-app-muted">
-
             {emptyMessage}
-
           </p>
 
         </div>
@@ -495,7 +434,6 @@ function AppointmentList({
 
     </section>
   )
-
 }
 
 // ==========================================
@@ -523,68 +461,46 @@ function EmployeeHome({
       <section className="rounded-2xl bg-brand-primary p-6 text-white">
 
         <p className="text-sm text-slate-300">
-
           {formatDate(new Date().toISOString())}
-
         </p>
 
         <h1 className="mt-3 text-3xl font-bold">
-
           Welcome, {firstName}
-
         </h1>
 
         <p className="mt-2 text-sm text-slate-300">
-
           {data.employee.jobTitle}
-
           {' - Employee #'}
-
           {data.employee.employeeNumber}
-
         </p>
 
       </section>
 
       <EmployeeOperations
-
         key={`${companyId ?? 'demo'}:home`}
-
         companyId={companyId}
-
         demo={demo}
-
         schedule={
 
           <EmployeeDaySchedule
-
             jobs={data.jobs}
-
             renderAppointments={jobs => (
 
               <AppointmentList
-
                 title="Daily Appointments"
-
                 jobs={sortJobs(jobs)}
-
                 emptyMessage="No jobs scheduled."
-
                 onOpen={onOpen}
-
               />
 
             )}
-
           />
 
         }
-
       />
 
     </div>
   )
-
 }
 
 // ==========================================
@@ -598,35 +514,25 @@ function EmployeeSchedule({
   jobs: EmployeeJob[]
   onOpen: (id: string) => void
 }) {
-
   return (
     <div className="space-y-5">
 
       <EmployeeDaySchedule
-
         jobs={jobs}
-
         renderAppointments={dayJobs => (
 
           <AppointmentList
-
             title="Daily Appointments"
-
             jobs={sortJobs(dayJobs)}
-
             emptyMessage="No jobs scheduled."
-
             onOpen={onOpen}
-
           />
 
         )}
-
       />
 
     </div>
   )
-
 }
 
 // ==========================================
@@ -655,19 +561,12 @@ function EmployeeJobDetails({
   const details = job.locationDetails ?? {}
 
   const address = [
-
     details.addressLine1,
-
     details.addressLine2,
-
     details.city,
-
     details.state,
-
     details.postalCode,
-
     details.country
-
   ].filter(Boolean).join(', ')
 
   const destination =
@@ -694,11 +593,8 @@ function EmployeeJobDetails({
         onClick={onBack}
         className="inline-flex items-center gap-2 text-sm font-medium text-brand-secondary"
       >
-
         <ArrowLeft size={19} />
-
         Back to Appointments
-
       </button>
 
       {/* APPOINTMENT HEADER */}
@@ -706,15 +602,11 @@ function EmployeeJobDetails({
       <section className="rounded-xl bg-brand-primary p-5 text-white">
 
         <p className="text-xs font-semibold text-slate-300">
-
           JOB #{job.jobNumber}
-
         </p>
 
         <h1 className="mt-2 break-words text-3xl font-bold">
-
           {job.vesselName}
-
         </h1>
 
         <p className="mt-2 text-sm text-slate-200">
@@ -744,7 +636,7 @@ function EmployeeJobDetails({
         onUpdated={onUpdated}
       />
 
-      {/* VESSEL TIME AND CHECKLIST */}
+      {/* VESSEL TIME, EQUIPMENT AND CHECKLIST */}
 
       <EmployeeOperations
         key={`${companyId ?? 'demo'}:${job.id}`}
@@ -820,25 +712,19 @@ function EmployeeJobDetails({
         {details.temporaryLocation && (
 
           <p className="mb-4 rounded-lg bg-blue-50 p-3 text-sm font-medium text-blue-800">
-
             Temporary service location for this appointment.
-
           </p>
 
         )}
 
         <p className="break-words font-semibold text-app-text">
-
           {job.location || 'Not recorded'}
-
         </p>
 
         {address && (
 
           <p className="mt-2 break-words text-sm text-app-muted">
-
             {address}
-
           </p>
 
         )}
@@ -871,7 +757,6 @@ function EmployeeJobDetails({
           >
 
             <Navigation size={19} />
-
             Get Directions
 
           </a>
@@ -881,9 +766,7 @@ function EmployeeJobDetails({
         {!closed && (
 
           <p className="mt-3 text-xs text-app-muted">
-
             Verify the destination before beginning travel.
-
           </p>
 
         )}
@@ -1034,17 +917,13 @@ function EmployeeJobDetails({
             ) : (
 
               <p className="text-sm text-app-muted">
-
                 No appointment-specific access codes have been recorded.
-
               </p>
 
             )}
 
             <p className="mt-4 text-xs text-app-muted">
-
               Access information is for authorized service use only.
-
             </p>
 
           </Section>
@@ -1093,9 +972,7 @@ function EmployeeJobDetails({
                 !details.liftInstructions && (
 
                   <p className="text-sm text-app-muted">
-
                     No additional instructions have been recorded.
-
                   </p>
 
                 )}
@@ -1112,11 +989,9 @@ function EmployeeJobDetails({
           >
 
             <p className="text-sm leading-relaxed text-app-muted">
-
               Vessel timekeeping, safety checks, condition surveys,
               photography and service checklists will be connected
               here in the next employee workflow development phase.
-
             </p>
 
           </Section>
@@ -1130,10 +1005,8 @@ function EmployeeJobDetails({
         <div className={panel}>
 
           <p className="text-sm text-app-muted">
-
             This appointment is closed.
             Restricted access information is no longer available.
-
           </p>
 
         </div>
@@ -1142,7 +1015,6 @@ function EmployeeJobDetails({
 
     </div>
   )
-
 }
 
 // ==========================================
@@ -1167,9 +1039,7 @@ function EmployeeAccount({
     <div className="space-y-5">
 
       <h1 className="text-2xl font-bold text-app-text">
-
         My Account
-
       </h1>
 
       <section className={panel}>
@@ -1177,23 +1047,17 @@ function EmployeeAccount({
         <div className="flex items-center gap-4">
 
           <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-brand-primary text-xl font-bold text-white">
-
             {formatInitials(employee.fullName)}
-
           </div>
 
           <div className="min-w-0">
 
             <h2 className="break-words text-xl font-bold text-app-text">
-
               {employee.fullName}
-
             </h2>
 
             <p className="mt-1 text-sm text-app-muted">
-
               {employee.jobTitle}
-
             </p>
 
           </div>
@@ -1227,24 +1091,18 @@ function EmployeeAccount({
       >
 
         <p className="text-sm leading-relaxed text-app-muted">
-
           Your account is linked to your employee profile.
           Appointment access is based on your company membership
           and assigned jobs.
-
         </p>
 
         <p className="mt-3 text-sm text-app-muted">
-
           Contact management to update employment information.
-
         </p>
 
         <p className="mt-3 text-xs text-app-muted">
-
           Password management and account settings will be
           connected during account management development.
-
         </p>
 
       </Section>
@@ -1257,12 +1115,10 @@ function EmployeeAccount({
       >
 
         {signingOut
-
           ? <LoaderCircle
               size={19}
               className="animate-spin"
             />
-
           : <LogOut size={19} />}
 
         {demo ? 'Exit Demonstration' : 'Sign Out'}
@@ -1271,7 +1127,6 @@ function EmployeeAccount({
 
     </div>
   )
-
 }
 
 // ==========================================
@@ -1287,6 +1142,7 @@ function BottomNavigation({
 }) {
 
   return (
+
     <nav
       aria-label="Employee navigation"
       className="sticky bottom-0 z-20 border-t border-app-border bg-white"
@@ -1306,7 +1162,6 @@ function BottomNavigation({
         >
 
           <House size={23} />
-
           Home
 
         </button>
@@ -1323,7 +1178,6 @@ function BottomNavigation({
         >
 
           <CalendarDays size={23} />
-
           Schedule
 
         </button>
@@ -1340,7 +1194,6 @@ function BottomNavigation({
         >
 
           <UserRound size={23} />
-
           Account
 
         </button>
@@ -1348,8 +1201,8 @@ function BottomNavigation({
       </div>
 
     </nav>
-  )
 
+  )
 }
 
 // ==========================================
@@ -1384,9 +1237,9 @@ export default function EmployeeDashboard({
   const requestKey =
     `${companyId ?? ''}:${revision}`
 
-  // ==========================================
+  // ========================================
   // LOAD AUTHORIZED EMPLOYEE DATA
-  // ==========================================
+  // ========================================
 
   useEffect(() => {
 
@@ -1420,9 +1273,7 @@ export default function EmployeeDashboard({
             data: null,
 
             error: error instanceof Error
-
               ? error.message
-
               : 'Unable to load your employee portal.'
 
           })
@@ -1432,9 +1283,7 @@ export default function EmployeeDashboard({
       })
 
     return () => {
-
       active = false
-
     }
 
   }, [
@@ -1458,27 +1307,22 @@ export default function EmployeeDashboard({
     !current
 
   const error = demo
-
     ? ''
-
     : !companyId
-
       ? 'No company account is available.'
-
       : current?.error ?? ''
 
   const selectedJob = data?.jobs.find(
     job => job.id === selectedJobId
   )
 
-  // ==========================================
+  // ========================================
   // NAVIGATION
-  // ==========================================
+  // ========================================
 
   function changeTab(next: PortalTab) {
 
     setSelectedJobId(null)
-
     setTab(next)
 
     window.scrollTo(0, 0)
@@ -1510,9 +1354,9 @@ export default function EmployeeDashboard({
 
   }
 
-  // ==========================================
+  // ========================================
   // SIGN OUT
-  // ==========================================
+  // ========================================
 
   async function handleSignOut() {
 
@@ -1529,7 +1373,6 @@ export default function EmployeeDashboard({
     }
 
     setSigningOut(true)
-
     setAccountError('')
 
     try {
@@ -1554,11 +1397,12 @@ export default function EmployeeDashboard({
 
   }
 
-  // ==========================================
+  // ========================================
   // EMPLOYEE PORTAL
-  // ==========================================
+  // ========================================
 
   return (
+
     <div className="flex min-h-dvh flex-col bg-app-background">
 
       {/* APPLICATION HEADER */}
@@ -1570,15 +1414,11 @@ export default function EmployeeDashboard({
           <div className="min-w-0">
 
             <p className="truncate font-bold text-brand-primary">
-
               {companyConfig.shortName}
-
             </p>
 
             <p className="mt-1 text-xs text-app-muted">
-
               Employee Portal
-
             </p>
 
           </div>
@@ -1615,12 +1455,10 @@ export default function EmployeeDashboard({
             >
 
               {signingOut
-
                 ? <LoaderCircle
                     size={20}
                     className="animate-spin"
                   />
-
                 : <LogOut size={20} />}
 
             </button>
@@ -1685,7 +1523,6 @@ export default function EmployeeDashboard({
             >
 
               <RefreshCw size={19} />
-
               Try Again
 
             </button>
@@ -1716,9 +1553,7 @@ export default function EmployeeDashboard({
                 onClick={closeJob}
                 className={secondary}
               >
-
                 Back to Appointments
-
               </button>
 
             </div>
@@ -1732,7 +1567,6 @@ export default function EmployeeDashboard({
             demo={demo}
             data={data}
             onOpen={openJob}
-
           />
 
         ) : tab === 'schedule' ? (
@@ -1761,7 +1595,6 @@ export default function EmployeeDashboard({
       />
 
     </div>
+
   )
-
 }
-

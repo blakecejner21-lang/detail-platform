@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
@@ -25,6 +24,8 @@ import {
 
 import { companyConfig } from '../../config/company'
 
+import ServiceEquipmentEditor from '../../components/admin/ServiceEquipmentEditor'
+
 import {
   demoServices,
   getServices,
@@ -38,6 +39,10 @@ import type {
   PricingMethod,
   ServicePriceRule
 } from '../../services/serviceCatalogService'
+
+// ==========================================
+// TYPES
+// ==========================================
 
 type Props = {
   companyId?: string
@@ -63,6 +68,10 @@ const tabs = [
 
 type Tab = typeof tabs[number]['name']
 
+// ==========================================
+// STYLING
+// ==========================================
+
 const sectionClass =
   'rounded-xl border border-app-border bg-white p-5 sm:p-6'
 
@@ -77,6 +86,10 @@ const primaryButton =
 
 const secondaryButton =
   'inline-flex items-center justify-center gap-2 rounded-lg border border-app-border bg-white px-4 py-3 text-sm font-medium text-app-text hover:bg-app-background disabled:opacity-50'
+
+// ==========================================
+// FORMATTING HELPERS
+// ==========================================
 
 function formatMoney(cents: number) {
   return new Intl.NumberFormat('en-US', {
@@ -97,7 +110,6 @@ function formatDate(value: string) {
 }
 
 function parseMoney(value: string) {
-
   if (!/^\d+(\.\d{1,2})?$/.test(value.trim())) {
     throw new Error('Enter a valid dollar amount.')
   }
@@ -112,7 +124,6 @@ function parseMoney(value: string) {
 }
 
 function priceLabel(rule: ServicePriceRule) {
-
   if (rule.pricingMethod === 'custom_quote') {
     return 'Custom quote'
   }
@@ -127,7 +138,6 @@ function priceLabel(rule: ServicePriceRule) {
 }
 
 function lengthLabel(rule: ServicePriceRule) {
-
   if (
     rule.minimumLength === null &&
     rule.maximumLength === null
@@ -143,11 +153,10 @@ function lengthLabel(rule: ServicePriceRule) {
     rule.maximumLength !== null
       ? `Under ${rule.maximumLength} ft`
       : 'No upper limit'
-  ].join(' · ')
+  ].join(' | ')
 }
 
 function pricingSummary(service: CatalogService) {
-
   const rules = getCurrentPriceRules(service)
 
   if (!rules.length) {
@@ -160,6 +169,10 @@ function pricingSummary(service: CatalogService) {
 
   return priceLabel(rules[0])
 }
+
+// ==========================================
+// SHARED COMPONENTS
+// ==========================================
 
 function StatusLabel({
   active
@@ -184,7 +197,6 @@ function ErrorNotice({
 }: {
   message: string
 }) {
-
   if (!message) return null
 
   return (
@@ -198,9 +210,9 @@ function ErrorNotice({
   )
 }
 
-// ==================================================
-// GENERAL CONFIGURATION
-// ==================================================
+// ==========================================
+// GENERAL SERVICE CONFIGURATION
+// ==========================================
 
 function GeneralEditor({
   companyId,
@@ -217,7 +229,6 @@ function GeneralEditor({
   onSaved: (id: string, message: string) => void
   onCancel: () => void
 }) {
-
   const [name, setName] = useState(
     service?.name ?? ''
   )
@@ -241,7 +252,6 @@ function GeneralEditor({
   async function handleSubmit(
     event: FormEvent<HTMLFormElement>
   ) {
-
     event.preventDefault()
 
     if (demo || saving) return
@@ -250,9 +260,10 @@ function GeneralEditor({
     setError('')
 
     try {
-
       if (!companyId) {
-        throw new Error('No company account is available.')
+        throw new Error(
+          'No company account is available.'
+        )
       }
 
       const id = await saveService(
@@ -271,27 +282,25 @@ function GeneralEditor({
         id,
         service
           ? 'Service information updated.'
-          : 'Service created. You can now configure its pricing.'
+          : 'Service created. You can now configure its pricing and equipment.'
       )
-
     } catch (err) {
-
       setError(
         err instanceof Error
           ? err.message
           : 'Unable to save service.'
       )
-
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
-
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-5"
+    >
       <div>
-
         <h2 className="text-xl font-semibold text-app-text">
           General Information
         </h2>
@@ -299,16 +308,13 @@ function GeneralEditor({
         <p className="mt-1 text-sm text-app-muted">
           Configure the name and description of this service.
         </p>
-
       </div>
 
       <fieldset
         disabled={saving}
         className="space-y-5"
       >
-
         <label className={labelClass}>
-
           Service Name
 
           <input
@@ -320,31 +326,25 @@ function GeneralEditor({
             className={inputClass}
             placeholder="Basic Wash"
           />
-
         </label>
 
         <div>
-
           <p className={labelClass}>
             Service Code
           </p>
 
           <div className="mt-2 rounded-lg bg-app-background p-3 text-sm text-app-muted">
-
             {service?.serviceCode ||
               generatedCode ||
               'Automatically generated'}
-
           </div>
 
           <p className="mt-1 text-xs text-app-muted">
             The service code remains fixed after creation.
           </p>
-
         </div>
 
         <label className={labelClass}>
-
           Description
 
           <textarea
@@ -356,11 +356,9 @@ function GeneralEditor({
             placeholder="Describe everything included in this service..."
             className={inputClass}
           />
-
         </label>
 
         <label className="flex items-start gap-3 rounded-lg border border-app-border p-4">
-
           <input
             type="checkbox"
             checked={active}
@@ -371,7 +369,6 @@ function GeneralEditor({
           />
 
           <div>
-
             <p className="text-sm font-semibold text-app-text">
               Active Service
             </p>
@@ -380,17 +377,13 @@ function GeneralEditor({
               Controls whether the service is active in the catalog.
               Historical records are retained.
             </p>
-
           </div>
-
         </label>
-
       </fieldset>
 
       <ErrorNotice message={error} />
 
       <div className="flex flex-wrap justify-end gap-3 border-t border-app-border pt-5">
-
         <button
           type="button"
           disabled={saving}
@@ -405,7 +398,6 @@ function GeneralEditor({
           disabled={demo || saving}
           className={primaryButton}
         >
-
           {saving
             ? <LoaderCircle size={18} className="animate-spin" />
             : <Save size={18} />}
@@ -417,18 +409,15 @@ function GeneralEditor({
               : service
                 ? 'Save General Information'
                 : 'Create Service'}
-
         </button>
-
       </div>
-
     </form>
   )
 }
 
-// ==================================================
+// ==========================================
 // PRICING CONFIGURATION
-// ==================================================
+// ==========================================
 
 function PricingEditor({
   companyId,
@@ -443,8 +432,8 @@ function PricingEditor({
   setSaving: (value: boolean) => void
   onSaved: (id: string, message: string) => void
 }) {
-
-  const currentRules = getCurrentPriceRules(service)
+  const currentRules =
+    getCurrentPriceRules(service)
 
   const defaultRule = currentRules.find(rule =>
     rule.minimumLength === null &&
@@ -480,15 +469,15 @@ function PricingEditor({
       : ''
   )
 
-  const [exampleLength, setExampleLength] = useState('32')
+  const [exampleLength, setExampleLength] =
+    useState('32')
+
   const [error, setError] = useState('')
 
   let examplePrice: number | null = null
 
   if (method !== 'custom_quote') {
-
     try {
-
       const rateCents = parseMoney(rate)
 
       const minimumCents = minimum.trim()
@@ -514,7 +503,6 @@ function PricingEditor({
       if (Number.isSafeInteger(result)) {
         examplePrice = result
       }
-
     } catch {
       examplePrice = null
     }
@@ -523,7 +511,6 @@ function PricingEditor({
   async function handleSubmit(
     event: FormEvent<HTMLFormElement>
   ) {
-
     event.preventDefault()
 
     if (
@@ -537,9 +524,10 @@ function PricingEditor({
     setError('')
 
     try {
-
       if (!companyId) {
-        throw new Error('No company account is available.')
+        throw new Error(
+          'No company account is available.'
+        )
       }
 
       await saveServicePrice(
@@ -554,7 +542,8 @@ function PricingEditor({
               : parseMoney(rate),
 
           minimumChargeCents:
-            method === 'custom_quote' || !minimum.trim()
+            method === 'custom_quote' ||
+            !minimum.trim()
               ? null
               : parseMoney(minimum)
         }
@@ -564,15 +553,12 @@ function PricingEditor({
         service.id,
         `Pricing updated for ${service.name}.`
       )
-
     } catch (err) {
-
       setError(
         err instanceof Error
           ? err.message
           : 'Unable to save pricing.'
       )
-
     } finally {
       setSaving(false)
     }
@@ -586,30 +572,30 @@ function PricingEditor({
     {
       value: 'per_foot',
       title: 'Price Per Foot',
-      description: 'Automatically calculates from vessel length.'
+      description:
+        'Automatically calculates from vessel length.'
     },
     {
       value: 'flat_rate',
       title: 'Flat Rate',
-      description: 'A fixed price for the entire service.'
+      description:
+        'A fixed price for the entire service.'
     },
     {
       value: 'custom_quote',
       title: 'Custom Quote',
-      description: 'Requires an individually approved price.'
+      description:
+        'Requires an individually approved price.'
     }
   ]
 
   return (
     <div className="space-y-6">
-
       <form
         onSubmit={handleSubmit}
         className="space-y-5"
       >
-
         <div>
-
           <h2 className="text-xl font-semibold text-app-text">
             Pricing Configuration
           </h2>
@@ -617,7 +603,6 @@ function PricingEditor({
           <p className="mt-1 text-sm text-app-muted">
             Configure the standard pricing structure for {service.name}.
           </p>
-
         </div>
 
         {!service.isActive && (
@@ -641,17 +626,13 @@ function PricingEditor({
           }
           className="space-y-5"
         >
-
           <div>
-
             <p className={labelClass}>
               Pricing Method
             </p>
 
             <div className="mt-3 grid gap-3 lg:grid-cols-3">
-
               {pricingMethods.map(item => (
-
                 <label
                   key={item.value}
                   className={`cursor-pointer rounded-xl border p-4 transition ${
@@ -660,9 +641,7 @@ function PricingEditor({
                       : 'border-app-border hover:bg-app-background'
                   }`}
                 >
-
                   <div className="flex items-center gap-2">
-
                     <input
                       type="radio"
                       name="pricing-method"
@@ -677,29 +656,20 @@ function PricingEditor({
                     <p className="text-sm font-semibold text-app-text">
                       {item.title}
                     </p>
-
                   </div>
 
                   <p className="mt-2 text-xs leading-relaxed text-app-muted">
                     {item.description}
                   </p>
-
                 </label>
-
               ))}
-
             </div>
-
           </div>
 
           {method !== 'custom_quote' && (
-
             <>
-
               <div className="grid gap-5 sm:grid-cols-2">
-
                 <label className={labelClass}>
-
                   {method === 'per_foot'
                     ? 'Rate Per Foot ($)'
                     : 'Flat Service Rate ($)'}
@@ -714,11 +684,9 @@ function PricingEditor({
                     placeholder="Enter approved rate"
                     className={inputClass}
                   />
-
                 </label>
 
                 <label className={labelClass}>
-
                   Minimum Service Charge ($)
 
                   <input
@@ -730,13 +698,10 @@ function PricingEditor({
                     placeholder="Optional"
                     className={inputClass}
                   />
-
                 </label>
-
               </div>
 
               <div className="rounded-xl border border-app-border bg-app-background p-5">
-
                 <h3 className="font-semibold text-app-text">
                   Automatic Pricing Preview
                 </h3>
@@ -746,10 +711,8 @@ function PricingEditor({
                 </p>
 
                 <div className="mt-4 grid items-end gap-5 sm:grid-cols-2">
-
                   {method === 'per_foot' && (
                     <label className={labelClass}>
-
                       Example Vessel Length (ft)
 
                       <input
@@ -758,16 +721,16 @@ function PricingEditor({
                         step="0.01"
                         value={exampleLength}
                         onChange={event =>
-                          setExampleLength(event.target.value)
+                          setExampleLength(
+                            event.target.value
+                          )
                         }
                         className={inputClass}
                       />
-
                     </label>
                   )}
 
                   <div>
-
                     <p className="text-xs text-app-muted">
                       Calculated Service Price
                     </p>
@@ -777,36 +740,28 @@ function PricingEditor({
                         ? 'Awaiting rate'
                         : formatMoney(examplePrice)}
                     </p>
-
                   </div>
-
                 </div>
 
                 <p className="mt-4 text-xs text-app-muted">
                   Includes the configured minimum charge.
                   The example vessel length is not saved.
                 </p>
-
               </div>
-
             </>
-
           )}
 
           {method === 'custom_quote' && (
             <p className="rounded-xl bg-app-background p-4 text-sm text-app-muted">
               This service has no automatic standard price.
-              An approved individual quote will be required
-              when catalog pricing is connected to bookings.
+              An approved individual quote will be required.
             </p>
           )}
-
         </fieldset>
 
         <ErrorNotice message={error} />
 
         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-app-border pt-5">
-
           <p className="max-w-md text-xs leading-relaxed text-app-muted">
             Updating pricing retains previous pricing rules.
             Existing job prices are not changed.
@@ -822,7 +777,6 @@ function PricingEditor({
             }
             className={primaryButton}
           >
-
             {saving
               ? <LoaderCircle size={18} className="animate-spin" />
               : <Save size={18} />}
@@ -832,30 +786,23 @@ function PricingEditor({
               : saving
                 ? 'Saving...'
                 : 'Save Pricing'}
-
           </button>
-
         </div>
-
       </form>
 
-      {/* Pricing History */}
+      {/* PRICING HISTORY */}
 
       <section className="border-t border-app-border pt-6">
-
         <h3 className="flex items-center gap-2 font-semibold text-app-text">
-
           <History
             size={20}
             className="text-brand-secondary"
           />
 
           Pricing Rules & History
-
         </h3>
 
         <div className="mt-4 space-y-3">
-
           {service.pricingRules.length === 0 && (
             <p className="rounded-lg bg-app-background p-4 text-sm text-app-muted">
               No pricing rules have been configured.
@@ -863,7 +810,6 @@ function PricingEditor({
           )}
 
           {service.pricingRules.map(rule => {
-
             const current = currentRules.some(
               item => item.id === rule.id
             )
@@ -873,9 +819,7 @@ function PricingEditor({
                 key={rule.id}
                 className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-app-border p-4"
               >
-
                 <div>
-
                   <p className="font-semibold text-app-text">
                     {priceLabel(rule)}
                   </p>
@@ -886,18 +830,19 @@ function PricingEditor({
 
                   {rule.minimumChargeCents !== null && (
                     <p className="mt-1 text-xs text-app-muted">
-                      Minimum: {formatMoney(rule.minimumChargeCents)}
+                      Minimum: {formatMoney(
+                        rule.minimumChargeCents
+                      )}
                     </p>
                   )}
 
                   <p className="mt-2 text-xs text-app-muted">
                     {formatDate(rule.effectiveFrom)}
-                    {' – '}
+                    {' - '}
                     {rule.effectiveUntil
                       ? formatDate(rule.effectiveUntil)
                       : 'No end date'}
                   </p>
-
                 </div>
 
                 <span
@@ -907,55 +852,45 @@ function PricingEditor({
                       : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-
                   {current
                     ? 'Current'
                     : rule.isActive
                       ? 'Not currently effective'
                       : 'Retired'}
-
                 </span>
-
               </div>
             )
           })}
-
         </div>
-
       </section>
 
-      {/* Future Pricing Configuration */}
+      {/* ADVANCED PRICING */}
 
       <div className="rounded-xl border border-app-border p-5">
-
         <h3 className="font-semibold text-app-text">
           Advanced Pricing
         </h3>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-
           {[
             {
               title: 'Vessel Length Brackets',
-              description: 'Different rates for different vessel sizes.'
+              description:
+                'Different rates for different vessel sizes.'
             },
             {
               title: 'Vessel-Specific Agreements',
-              description: 'Negotiated pricing for individual vessels.'
+              description:
+                'Negotiated pricing for individual vessels.'
             }
           ].map(item => (
-
             <div
               key={item.title}
               className="rounded-lg bg-app-background p-4"
             >
-
               <p className="flex items-center gap-2 text-sm font-medium text-app-text">
-
                 <Lock size={15} />
-
                 {item.title}
-
               </p>
 
               <p className="mt-2 text-xs text-app-muted">
@@ -965,27 +900,23 @@ function PricingEditor({
               <p className="mt-3 text-xs font-medium text-app-muted">
                 Awaiting integration
               </p>
-
             </div>
-
           ))}
-
         </div>
-
       </div>
-
     </div>
   )
 }
 
-// ==================================================
-// FUTURE SERVICE CONFIGURATION SECTIONS
-// ==================================================
+// ==========================================
+// FUTURE CONFIGURATION SECTIONS
+// ==========================================
 
 const futureSections = {
   Checklist: {
     description:
       'Define the tasks performed during this specific service.',
+
     features: [
       'Before-condition survey requirements',
       'Service-specific task checklist',
@@ -994,20 +925,11 @@ const futureSections = {
       'Final quality and vessel security checks'
     ]
   },
-  Equipment: {
-    description:
-      'Connect service requirements to the equipment inventory.',
-    features: [
-      'Required equipment types',
-      'Required quantities',
-      'Approved cleaning products',
-      'Specialized tools',
-      'Automatic crew equipment readiness'
-    ]
-  },
+
   Qualifications: {
     description:
       'Define the qualifications needed to perform this service.',
+
     features: [
       'Required certifications',
       'Required technical skills',
@@ -1016,9 +938,11 @@ const futureSections = {
       'Service-specific performance history'
     ]
   },
+
   Weather: {
     description:
       'Configure approved environmental requirements for this service.',
+
     features: [
       'Rain and precipitation restrictions',
       'Wind restrictions',
@@ -1027,9 +951,11 @@ const futureSections = {
       'Weather-related scheduling warnings'
     ]
   },
+
   Scheduling: {
     description:
       'Connect service requirements to the Job Planning Panel.',
+
     features: [
       'Default service duration',
       'Historical duration estimates',
@@ -1038,9 +964,11 @@ const futureSections = {
       'Travel time and customer scheduling preferences'
     ]
   },
+
   SOPs: {
     description:
       'Connect approved technical and safety procedures to this service.',
+
     features: [
       'Illustrated service instructions',
       'Safety procedures',
@@ -1058,14 +986,11 @@ function FutureConfiguration({
 }: {
   tab: FutureTab
 }) {
-
   const section = futureSections[tab]
 
   return (
     <div className="space-y-5">
-
       <div>
-
         <h2 className="text-xl font-semibold text-app-text">
           {tab} Configuration
         </h2>
@@ -1073,11 +998,9 @@ function FutureConfiguration({
         <p className="mt-2 text-sm text-app-muted">
           {section.description}
         </p>
-
       </div>
 
       <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
-
         <p className="flex items-center gap-2 text-sm font-semibold text-blue-900">
           <Lock size={17} />
           Awaiting Database Integration
@@ -1088,18 +1011,14 @@ function FutureConfiguration({
           Its settings will become editable when the corresponding
           system is implemented.
         </p>
-
       </div>
 
       <div className="divide-y divide-app-border rounded-xl border border-app-border">
-
         {section.features.map(feature => (
-
           <div
             key={feature}
             className="flex items-center justify-between gap-4 p-4"
           >
-
             <p className="text-sm font-medium text-app-text">
               {feature}
             </p>
@@ -1107,79 +1026,83 @@ function FutureConfiguration({
             <span className="shrink-0 text-xs text-app-muted">
               Pending
             </span>
-
           </div>
-
         ))}
-
       </div>
-
     </div>
   )
 }
 
-// ==================================================
+// ==========================================
 // MAIN SERVICES PAGE
-// ==================================================
+// ==========================================
 
 export default function ServicesPage({
   companyId,
   demo = false
 }: Props) {
-
   const [search, setSearch] = useState('')
-  const [showInactive, setShowInactive] = useState(false)
+
+  const [showInactive, setShowInactive] =
+    useState(false)
 
   const [revision, setRevision] = useState(0)
+
   const [result, setResult] =
     useState<LoadResult | null>(null)
 
   const [selectedId, setSelectedId] =
     useState<string | null>(null)
 
-  const [creating, setCreating] = useState(false)
-  const [tab, setTab] = useState<Tab>('General')
+  const [creating, setCreating] =
+    useState(false)
 
-  const [saving, setSaving] = useState(false)
-  const [message, setMessage] = useState('')
+  const [tab, setTab] =
+    useState<Tab>('General')
 
-  const requestKey = `${companyId ?? ''}:${revision}`
+  const [saving, setSaving] =
+    useState(false)
+
+  const [message, setMessage] =
+    useState('')
+
+  const requestKey =
+    `${companyId ?? ''}:${revision}`
+
+  // ========================================
+  // LOAD SERVICE CATALOG
+  // ========================================
 
   useEffect(() => {
-
     if (demo || !companyId) return
 
     let active = true
 
     getServices(companyId)
       .then(services => {
-
         if (active) {
           setResult({
             key: requestKey,
             services
           })
         }
-
       })
       .catch(error => {
-
         if (active) {
           setResult({
             key: requestKey,
             services: [],
-            error: error instanceof Error
-              ? error.message
-              : 'Unable to load services.'
+            error:
+              error instanceof Error
+                ? error.message
+                : 'Unable to load services.'
           })
         }
-
       })
 
     return () => {
       active = false
     }
-
   }, [companyId, demo, requestKey])
 
   const services = demo
@@ -1210,7 +1133,8 @@ export default function ServicesPage({
   )
 
   const configuredServices = activeServices.filter(
-    service => getCurrentPriceRules(service).length > 0
+    service =>
+      getCurrentPriceRules(service).length > 0
   )
 
   const filteredServices = services.filter(service =>
@@ -1219,16 +1143,20 @@ export default function ServicesPage({
       service.name,
       service.serviceCode,
       service.description
-    ].join(' ').toLowerCase().includes(
-      search.trim().toLowerCase()
-    )
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(search.trim().toLowerCase())
   )
+
+  // ========================================
+  // NAVIGATION
+  // ========================================
 
   function openService(
     serviceId: string,
     initialTab: Tab = 'General'
   ) {
-
     setMessage('')
     setCreating(false)
     setSelectedId(serviceId)
@@ -1238,7 +1166,6 @@ export default function ServicesPage({
   }
 
   function createService() {
-
     setMessage('')
     setSelectedId(null)
     setCreating(true)
@@ -1246,7 +1173,6 @@ export default function ServicesPage({
   }
 
   function closeEditor() {
-
     if (saving) return
 
     setCreating(false)
@@ -1259,7 +1185,6 @@ export default function ServicesPage({
     id: string,
     text: string
   ) {
-
     const wasCreating = creating
 
     setCreating(false)
@@ -1273,25 +1198,30 @@ export default function ServicesPage({
     setRevision(previous => previous + 1)
   }
 
+  // ========================================
+  // LOADING STATE
+  // ========================================
+
   if (loading) {
     return (
       <div className="flex items-center justify-center gap-3 rounded-xl border border-app-border bg-white p-16 text-app-muted">
-
         <LoaderCircle
           size={24}
           className="animate-spin text-brand-secondary"
         />
 
         Loading service catalog...
-
       </div>
     )
   }
 
+  // ========================================
+  // ERROR STATE
+  // ========================================
+
   if (error) {
     return (
       <div className="space-y-4 rounded-xl border border-app-border bg-white p-6">
-
         <h1 className="text-xl font-semibold text-app-text">
           Unable to Load Services
         </h1>
@@ -1308,21 +1238,18 @@ export default function ServicesPage({
           <RefreshCw size={17} />
           Try Again
         </button>
-
       </div>
     )
   }
 
-  // ==================================================
-  // INDIVIDUAL SERVICE CONFIGURATION VIEW
-  // ==================================================
+  // ========================================
+  // INDIVIDUAL SERVICE EDITOR
+  // ========================================
 
   if (creating || selectedId) {
-
     if (!creating && !selectedService) {
       return (
         <div className={`${sectionClass} space-y-4`}>
-
           <h2 className="font-semibold text-app-text">
             Service not found
           </h2>
@@ -1335,13 +1262,14 @@ export default function ServicesPage({
             <ArrowLeft size={17} />
             Back to Services
           </button>
-
         </div>
       )
     }
 
     return (
       <div className="space-y-6">
+
+        {/* BACK BUTTON */}
 
         <button
           type="button"
@@ -1353,10 +1281,10 @@ export default function ServicesPage({
           Back to Services & Pricing
         </button>
 
+        {/* PAGE HEADER */}
+
         <div className="flex flex-wrap items-center justify-between gap-4">
-
           <div>
-
             <p className="text-xs font-semibold uppercase tracking-wide text-brand-secondary">
               Service Configuration
             </p>
@@ -1372,20 +1300,24 @@ export default function ServicesPage({
                 ? 'Add a service to the company catalog.'
                 : selectedService?.serviceCode}
             </p>
-
           </div>
 
           {selectedService && (
-            <StatusLabel active={selectedService.isActive} />
+            <StatusLabel
+              active={selectedService.isActive}
+            />
           )}
-
         </div>
+
+        {/* DEMO MODE */}
 
         {demo && (
           <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
             Demonstration mode. Changes will not be saved.
           </div>
         )}
+
+        {/* SUCCESS MESSAGE */}
 
         {message && (
           <div
@@ -1396,12 +1328,11 @@ export default function ServicesPage({
           </div>
         )}
 
+        {/* SERVICE SUMMARY */}
+
         {selectedService && (
-
           <div className="grid gap-4 sm:grid-cols-2">
-
             <div className={sectionClass}>
-
               <p className="text-sm text-app-muted">
                 Current Pricing
               </p>
@@ -1409,11 +1340,9 @@ export default function ServicesPage({
               <p className="mt-2 text-xl font-bold text-brand-primary">
                 {pricingSummary(selectedService)}
               </p>
-
             </div>
 
             <div className={sectionClass}>
-
               <p className="text-sm text-app-muted">
                 Service Status
               </p>
@@ -1423,22 +1352,18 @@ export default function ServicesPage({
                   ? 'Active'
                   : 'Inactive'}
               </p>
-
             </div>
-
           </div>
-
         )}
 
-        <section className="overflow-hidden rounded-xl border border-app-border bg-white">
+        {/* CONFIGURATION TABS */}
 
+        <section className="overflow-hidden rounded-xl border border-app-border bg-white">
           <nav
             aria-label="Service configuration sections"
             className="flex flex-wrap gap-2 border-b border-app-border bg-app-background p-3"
           >
-
             {tabs.map(item => (
-
               <button
                 key={item.name}
                 type="button"
@@ -1448,10 +1373,8 @@ export default function ServicesPage({
                   (creating && item.name !== 'General')
                 }
                 onClick={() => {
-
                   setMessage('')
                   setTab(item.name)
-
                 }}
                 className={`flex items-center gap-2 rounded-lg px-4 py-3 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
                   tab === item.name
@@ -1459,21 +1382,18 @@ export default function ServicesPage({
                     : 'text-app-muted hover:bg-white hover:text-brand-secondary'
                 }`}
               >
-
                 <item.icon size={17} />
 
                 {item.name}
-
               </button>
-
             ))}
-
           </nav>
 
           <div className="p-5 sm:p-6">
 
-            {tab === 'General' && (
+            {/* GENERAL */}
 
+            {tab === 'General' && (
               <GeneralEditor
                 key={`general-${selectedId ?? 'new'}-${revision}`}
                 companyId={companyId}
@@ -1484,11 +1404,11 @@ export default function ServicesPage({
                 onSaved={handleSaved}
                 onCancel={closeEditor}
               />
-
             )}
 
-            {tab === 'Pricing' && selectedService && (
+            {/* PRICING */}
 
+            {tab === 'Pricing' && selectedService && (
               <PricingEditor
                 key={`pricing-${selectedService.id}-${revision}`}
                 companyId={companyId}
@@ -1498,15 +1418,31 @@ export default function ServicesPage({
                 setSaving={setSaving}
                 onSaved={handleSaved}
               />
-
             )}
 
-            {tab !== 'General' && tab !== 'Pricing' && (
-              <FutureConfiguration tab={tab} />
+            {/* EQUIPMENT */}
+
+            {tab === 'Equipment' && selectedService && (
+              <ServiceEquipmentEditor
+                key={`equipment-${selectedService.id}`}
+                companyId={companyId}
+                serviceId={selectedService.id}
+                serviceName={selectedService.name}
+                demo={demo}
+                saving={saving}
+                setSaving={setSaving}
+              />
+            )}
+
+            {/* FUTURE CONFIGURATION */}
+
+            {tab !== 'General' &&
+              tab !== 'Pricing' &&
+              tab !== 'Equipment' && (
+                <FutureConfiguration tab={tab} />
             )}
 
           </div>
-
         </section>
 
         <p className="text-xs text-app-muted">
@@ -1517,17 +1453,17 @@ export default function ServicesPage({
     )
   }
 
-  // ==================================================
-  // SERVICES CATALOG VIEW
-  // ==================================================
+  // ========================================
+  // SERVICE CATALOG VIEW
+  // ========================================
 
   return (
     <div className="space-y-6">
 
+      {/* PAGE HEADER */}
+
       <div className="flex flex-wrap items-center justify-between gap-4">
-
         <div>
-
           <h1 className="text-3xl font-bold text-app-text">
             Services & Pricing
           </h1>
@@ -1535,11 +1471,9 @@ export default function ServicesPage({
           <p className="mt-1 text-sm text-app-muted">
             Manage service packages, pricing and operational requirements.
           </p>
-
         </div>
 
         <div className="flex flex-wrap gap-3">
-
           {!demo && (
             <button
               type="button"
@@ -1561,10 +1495,10 @@ export default function ServicesPage({
             <Plus size={19} />
             New Service
           </button>
-
         </div>
-
       </div>
+
+      {/* DEMO NOTICE */}
 
       {demo && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
@@ -1572,10 +1506,9 @@ export default function ServicesPage({
         </div>
       )}
 
-      {/* Statistics */}
+      {/* CATALOG STATISTICS */}
 
       <div className="grid gap-4 sm:grid-cols-3">
-
         {[
           {
             title: 'Active Services',
@@ -1592,12 +1525,10 @@ export default function ServicesPage({
               configuredServices.length
           }
         ].map(stat => (
-
           <div
             key={stat.title}
             className={sectionClass}
           >
-
             <p className="text-sm text-app-muted">
               {stat.title}
             </p>
@@ -1605,19 +1536,14 @@ export default function ServicesPage({
             <p className="mt-2 text-3xl font-bold text-app-text">
               {stat.value}
             </p>
-
           </div>
-
         ))}
-
       </div>
 
-      {/* Search */}
+      {/* SEARCH AND FILTER */}
 
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-app-border bg-white p-4">
-
         <div className="relative w-full sm:max-w-md">
-
           <Search
             size={18}
             className="absolute left-3 top-1/2 -translate-y-1/2 text-app-muted"
@@ -1633,11 +1559,9 @@ export default function ServicesPage({
             placeholder="Search services..."
             className="w-full rounded-lg border border-app-border bg-app-background py-3 pl-10 pr-4 text-sm outline-none focus:border-brand-secondary"
           />
-
         </div>
 
         <label className="flex items-center gap-2 text-sm text-app-muted">
-
           <input
             type="checkbox"
             checked={showInactive}
@@ -1648,44 +1572,37 @@ export default function ServicesPage({
           />
 
           Show inactive services
-
         </label>
-
       </div>
 
-      {/* Service Cards */}
+      {/* SERVICE CARDS */}
 
       {filteredServices.length === 0 ? (
-
         <div className={`${sectionClass} py-12 text-center text-app-muted`}>
-
-          <ClipboardList size={32} className="mx-auto mb-3" />
+          <ClipboardList
+            size={32}
+            className="mx-auto mb-3"
+          />
 
           No services found.
-
         </div>
-
       ) : (
-
         <div className="grid gap-5 xl:grid-cols-2">
-
           {filteredServices.map(service => (
-
             <article
               key={service.id}
               className={sectionClass}
             >
 
+              {/* SERVICE HEADER */}
+
               <div className="flex items-start justify-between gap-3">
-
                 <div className="flex min-w-0 items-start gap-3">
-
                   <div className="rounded-lg bg-app-background p-3 text-brand-secondary">
                     <ClipboardList size={24} />
                   </div>
 
                   <div className="min-w-0">
-
                     <button
                       type="button"
                       onClick={() =>
@@ -1699,22 +1616,24 @@ export default function ServicesPage({
                     <p className="mt-1 text-xs text-app-muted">
                       {service.serviceCode}
                     </p>
-
                   </div>
-
                 </div>
 
-                <StatusLabel active={service.isActive} />
-
+                <StatusLabel
+                  active={service.isActive}
+                />
               </div>
+
+              {/* DESCRIPTION */}
 
               <p className="mt-4 text-sm text-app-muted">
                 {service.description ||
                   'No description configured.'}
               </p>
 
-              <div className="mt-4 rounded-lg bg-app-background p-4">
+              {/* PRICING SUMMARY */}
 
+              <div className="mt-4 rounded-lg bg-app-background p-4">
                 <p className="flex items-center gap-2 text-xs font-medium text-app-muted">
                   <Wallet size={16} />
                   Current Pricing
@@ -1725,45 +1644,44 @@ export default function ServicesPage({
                 </p>
 
                 {getCurrentPriceRules(service).map(rule => (
-
                   <div
                     key={rule.id}
                     className="mt-2 text-xs text-app-muted"
                   >
-
                     {lengthLabel(rule)}
 
                     {rule.minimumChargeCents !== null && (
                       <>
-                        {' · Minimum: '}
-                        {formatMoney(rule.minimumChargeCents)}
+                        {' | Minimum: '}
+                        {formatMoney(
+                          rule.minimumChargeCents
+                        )}
                       </>
                     )}
-
                   </div>
-
                 ))}
-
               </div>
 
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {/* CONFIGURATION SHORTCUTS */}
 
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {tabs
                   .filter(item =>
                     item.name !== 'General' &&
                     item.name !== 'Pricing'
                   )
                   .map(item => (
-
                     <button
                       type="button"
                       key={item.name}
                       onClick={() =>
-                        openService(service.id, item.name)
+                        openService(
+                          service.id,
+                          item.name
+                        )
                       }
                       className="rounded-lg border border-app-border p-3 text-left transition hover:border-brand-secondary hover:bg-app-background"
                     >
-
                       <item.icon
                         size={18}
                         className="mb-2 text-brand-secondary"
@@ -1773,18 +1691,24 @@ export default function ServicesPage({
                         {item.name}
                       </p>
 
-                      <p className="mt-1 text-xs text-app-muted">
-                        Pending
+                      <p
+                        className={`mt-1 text-xs ${
+                          item.name === 'Equipment'
+                            ? 'text-brand-secondary'
+                            : 'text-app-muted'
+                        }`}
+                      >
+                        {item.name === 'Equipment'
+                          ? 'Configure'
+                          : 'Pending'}
                       </p>
-
                     </button>
-
                   ))}
-
               </div>
 
-              <div className="mt-5 flex flex-wrap gap-3 border-t border-app-border pt-4">
+              {/* SERVICE ACTIONS */}
 
+              <div className="mt-5 flex flex-wrap gap-3 border-t border-app-border pt-4">
                 <button
                   type="button"
                   onClick={() =>
@@ -1806,17 +1730,12 @@ export default function ServicesPage({
                   <Wallet size={17} />
                   Pricing
                 </button>
-
               </div>
 
             </article>
-
           ))}
-
         </div>
-
       )}
-
     </div>
   )
 }

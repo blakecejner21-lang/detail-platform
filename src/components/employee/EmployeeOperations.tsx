@@ -1,4 +1,5 @@
 ﻿import { useEffect, useRef, useState } from 'react'
+import EmployeeJobEquipment from './EmployeeJobEquipment'
 
 import type { ReactNode } from 'react'
 
@@ -950,6 +951,15 @@ export default function EmployeeOperations({
           </p>
 
         </section>
+
+        <EmployeeJobEquipment
+  key={`equipment-${companyId ?? 'demo'}:${job.id}`}
+  companyId={companyId}
+  jobId={job.id}
+  demo={demo}
+/>
+
+{/* SHARED JOB CHECKLIST */}
 
         {/* SHARED JOB CHECKLIST */}
 
