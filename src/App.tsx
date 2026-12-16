@@ -1,3 +1,4 @@
+
 import { useState } from 'react'
 
 import {
@@ -49,6 +50,7 @@ import CustomersPage from './pages/admin/CustomersPage'
 import VesselsPage from './pages/admin/VesselsPage'
 import SchedulePage from './pages/admin/SchedulePage'
 import EmployeesPage from './pages/admin/EmployeesPage'
+import EquipmentPage from './pages/admin/EquipmentPage'
 
 // ==================================================
 // EMPLOYEE PORTAL
@@ -88,13 +90,6 @@ const adminModules = [
     title: 'Photography & Video',
     description:
       'Manage before-and-after photography, videos and vessel documentation.'
-  },
-
-  {
-    path: 'equipment',
-    title: 'Equipment',
-    description:
-      'Manage company equipment, assignments and maintenance.'
   },
 
   {
@@ -472,6 +467,23 @@ function renderAdminRoutes({
         path="services"
         element={
           <ServicesPage
+
+            key={pageKey}
+
+            companyId={companyId}
+
+            demo={demo}
+
+          />
+        }
+      />
+
+      {/* EQUIPMENT MANAGEMENT */}
+
+      <Route
+        path="equipment"
+        element={
+          <EquipmentPage
 
             key={pageKey}
 
