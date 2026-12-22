@@ -2,23 +2,9 @@ import { useEffect, useState } from 'react'
 
 import {
   ClipboardList,
-  Plus,
-  X,
-  Clock3,
-  CheckCircle2,
-  AlertCircle,
-  LoaderCircle,
   RefreshCw,
-  CalendarDays,
-  Package,
-  ChevronDown,
-  ChevronUp,
-  Ban,
-  ShieldCheck,
-  BriefcaseBusiness,
-  UserRound,
-  Ship,
-  Wrench
+  Plus,
+  X
 } from 'lucide-react'
 
 import { supabase } from '../../lib/supabase'
@@ -28,21 +14,11 @@ import { companyConfig } from '../../config/company'
 // TYPES
 // ==========================================
 
-type RequestStatus =
-  | 'pending'
-  | 'approved'
-  | 'reserved'
-  | 'fulfilled'
-  | 'denied'
-  | 'cancelled'
-
-type EquipmentTool = {
-  id: string
-  name: string
-  description: string | null
+type Props = {
+  companyId: string
 }
 
-type AssignedJob = {
+type Job = {
   id: string
   jobNumber: number
   serviceName: string
@@ -52,271 +28,209 @@ type AssignedJob = {
   vesselLength: number | null
 }
 
-type EquipmentRequest = {
+type Tool = {
   id: string
+  name: string
+  description: string | null
+}
+
+type RequestItem = {
+
+  id: string
+
   jobId: string | null
+
   jobNumber: number | null
-  equipmentId: string
+
   equipmentName: string
+
   quantity: number
+
   neededAt: string
+
   reason: string | null
-  status: RequestStatus
+
+  status:
+    | 'pending'
+    | 'approved'
+    | 'reserved'
+    | 'fulfilled'
+    | 'denied'
+    | 'cancelled'
+
   createdAt: string
-  updatedAt: string
+
   cancelledAt: string | null
+
 }
 
-type RequestData = {
+type Data = {
+
   companyId: string
+
   employeeId: string
+
+  jobs: Job[]
+
+  tools: Tool[]
+
+  requests: RequestItem[]
+
   savedId: string | null
-  jobs: AssignedJob[]
-  tools: EquipmentTool[]
-  requests: EquipmentRequest[]
+
 }
 
-type LoadResult = {
-  key: string
-  data?: RequestData
-  error?: string
+type Check = {
+
+  jobId: string
+
+  rules: Map<string, boolean> | null
+
+  failed: boolean
+
 }
-
-type Props = {
-  companyId: string
-}
-
-// ==========================================
-// CONFIGURATION
-// ==========================================
-
-const pickupLeadMinutes = 60
 
 // ==========================================
 // STYLING
 // ==========================================
 
 const panel =
-  'rounded-xl border border-app-border bg-white p-5'
+  'space-y-4 rounded-xl border border-app-border bg-white p-4'
 
 const field =
-  'w-full min-w-0 rounded-lg border border-app-border bg-white px-3 py-3 text-base text-app-text outline-none focus:border-brand-secondary disabled:opacity-50'
+  'mt-2 block w-full min-w-0 rounded-lg border border-app-border bg-white p-3 text-base'
 
 const primary =
-  'inline-flex items-center justify-center gap-2 rounded-lg bg-brand-primary px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50'
+  'w-full rounded-lg bg-brand-primary p-3 font-semibold text-white disabled:opacity-50'
 
-const secondary =
-  'inline-flex items-center justify-center gap-2 rounded-lg border border-app-border bg-white px-4 py-3 text-sm font-medium text-app-text hover:bg-app-background disabled:opacity-50'
+const button =
+  'rounded-lg border border-app-border bg-white p-3 font-medium disabled:opacity-50'
 
-const labelStyle =
-  'mb-2 block text-sm font-medium text-app-text'
+const muted =
+  'text-sm text-app-muted'
 
 // ==========================================
-// REQUEST STATUS CONFIGURATION
+// EQUIPMENT REQUIREMENT GROUPS
 // ==========================================
 
-const statusConfig = {
+const groups = {
 
-  pending: {
-    label: 'Pending',
-    style: 'bg-amber-50 text-amber-700',
-    icon: Clock3
-  },
+  required: 'Required equipment',
 
-  approved: {
-    label: 'Approved',
-    style: 'bg-green-50 text-green-700',
-    icon: CheckCircle2
-  },
+  optional: 'Optional equipment',
 
-  reserved: {
-    label: 'Reserved',
-    style: 'bg-blue-50 text-blue-700',
-    icon: ShieldCheck
-  },
+  extra: 'Other equipment',
 
-  fulfilled: {
-    label: 'Fulfilled',
-    style: 'bg-emerald-50 text-emerald-700',
-    icon: CheckCircle2
-  },
-
-  denied: {
-    label: 'Denied',
-    style: 'bg-red-50 text-red-700',
-    icon: Ban
-  },
-
-  cancelled: {
-    label: 'Cancelled',
-    style: 'bg-slate-100 text-slate-600',
-    icon: X
-  }
+  unknown: 'All equipment'
 
 }
 
 // ==========================================
-// DATE FORMATTING
+// REQUEST STATUS COLORS
 // ==========================================
 
-function formatDate(value: string | null) {
+const colors = {
 
-  if (!value) return 'Not scheduled'
+  pending:
+    'bg-amber-50 text-amber-800',
 
-  const date = new Date(value)
+  approved:
+    'bg-green-50 text-green-800',
 
-  if (!Number.isFinite(date.getTime())) {
+  reserved:
+    'bg-blue-50 text-blue-800',
+
+  fulfilled:
+    'bg-green-50 text-green-800',
+
+  denied:
+    'bg-red-50 text-red-800',
+
+  cancelled:
+    'bg-slate-100 text-slate-600'
+
+}
+
+// ==========================================
+// COMPANY DATE FORMATTING
+// ==========================================
+
+function date(value: string | null) {
+
+  if (
+    !value ||
+    !Number.isFinite(Date.parse(value))
+  ) {
+
     return 'Not scheduled'
+
   }
 
-  return date.toLocaleString('en-US', {
-    timeZone: companyConfig.settings.timezone,
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short'
-  })
+  return new Date(value).toLocaleString(
+    'en-US',
+    {
+      timeZone: companyConfig.settings.timezone,
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short'
+    }
+  )
 
 }
 
 // ==========================================
-// LOCAL DATE INPUT FORMAT
+// LOCAL DATE INPUT FORMATTING
 // ==========================================
 
-function localInput(ms: number) {
-
-  const date = new Date(ms)
+function localTime(ms: number) {
 
   return new Date(
-    ms - date.getTimezoneOffset() * 60000
+
+    ms -
+
+    new Date(ms).getTimezoneOffset() * 60000
+
   )
+
     .toISOString()
+
     .slice(0, 16)
 
 }
 
 // ==========================================
-// AUTOMATIC PICKUP SUGGESTION
+// VALIDATE REQUEST DATABASE RESPONSE
 // ==========================================
 
-function suggestedPickup(
-  start: string | null
+function validate(
+  value: Data,
+  companyId: string
 ) {
 
-  const now = Date.now()
-
-  const pickup =
-    Date.parse(start ?? '') -
-    pickupLeadMinutes * 60000
-
   if (
-    !Number.isFinite(pickup) ||
-    pickup <= now
-  ) {
-    return ''
-  }
 
-  const value = localInput(pickup)
+    value?.companyId !== companyId ||
 
-  return Date.parse(value) > now
-    ? value
-    : ''
+    !value.employeeId ||
 
-}
+    !Array.isArray(value.jobs) ||
 
-// ==========================================
-// VESSEL DESCRIPTION
-// ==========================================
+    !Array.isArray(value.tools) ||
 
-function vesselDescription(job: AssignedJob) {
+    !Array.isArray(value.requests)
 
-  const length =
-    job.vesselLength !== null
-      ? `${job.vesselLength} ft`
-      : ''
-
-  const name =
-    job.vesselName || 'Unnamed Vessel'
-
-  return [length, name]
-    .filter(Boolean)
-    .join(' ')
-
-}
-
-// ==========================================
-// VALIDATE DATABASE RESPONSE
-// ==========================================
-
-function validateResponse(
-  response: unknown,
-  companyId: string
-): RequestData {
-
-  const data = response as RequestData
-
-  if (
-    !data ||
-    data.companyId !== companyId ||
-    !data.employeeId ||
-    !Array.isArray(data.jobs) ||
-    !Array.isArray(data.tools) ||
-    !Array.isArray(data.requests)
   ) {
 
     throw new Error(
-      'Invalid equipment request response. Verify SQL 036 has been installed.'
+      'Unable to read job requests. Check SQL 036.'
     )
 
   }
 
-  return data
-
-}
-
-// ==========================================
-// REQUEST STATUS BADGE
-// ==========================================
-
-function RequestStatusBadge({
-  status
-}: {
-  status: RequestStatus
-}) {
-
-  const config = statusConfig[status]
-
-  if (!config) {
-
-    return (
-
-      <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
-
-        Unknown
-
-      </span>
-
-    )
-
-  }
-
-  const Icon = config.icon
-
-  return (
-
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${config.style}`}
-    >
-
-      <Icon size={14} />
-
-      {config.label}
-
-    </span>
-
-  )
+  return value
 
 }
 
@@ -324,446 +238,94 @@ function RequestStatusBadge({
 // SELECTED JOB INFORMATION
 // ==========================================
 
-function SelectedJobCard({
+function JobInfo({
   job
 }: {
-  job: AssignedJob
+  job: Job
 }) {
-
-  const details = [
-
-    {
-      label: 'Customer',
-      value: job.customerName || 'Not recorded',
-      icon: UserRound
-    },
-
-    {
-      label: 'Vessel',
-      value: vesselDescription(job),
-      icon: Ship
-    },
-
-    {
-      label: 'Service',
-      value: job.serviceName,
-      icon: Wrench
-    },
-
-    {
-      label: 'Appointment',
-      value: formatDate(job.scheduledStart),
-      icon: CalendarDays
-    }
-
-  ]
 
   return (
 
     <div className="overflow-hidden rounded-xl border border-app-border">
 
-      <div className="flex items-center gap-3 bg-brand-primary p-4 text-white">
+      <div className="bg-brand-primary p-4 text-white">
 
-        <div className="rounded-lg bg-white/10 p-2">
+        <p className="text-xs text-white/70">
 
-          <BriefcaseBusiness size={21} />
+          Assigned Job
+
+        </p>
+
+        <h3 className="mt-1 text-lg font-semibold">
+
+          Job #{job.jobNumber}
+
+        </h3>
+
+        <p className="mt-1 text-sm text-white/80">
+
+          {job.serviceName}
+
+        </p>
+
+      </div>
+
+      <div className="space-y-4 bg-app-background p-4">
+
+        <div>
+
+          <p className="text-xs text-app-muted">
+
+            Customer
+
+          </p>
+
+          <p className="mt-1 font-semibold">
+
+            {job.customerName}
+
+          </p>
 
         </div>
 
         <div>
 
-          <p className="text-xs font-medium text-white/70">
+          <p className="text-xs text-app-muted">
 
-            Assigned Job
+            Vessel
 
           </p>
 
-          <p className="mt-0.5 font-semibold">
+          <p className="mt-1 font-semibold">
 
-            Job #{job.jobNumber}
+            {job.vesselLength != null &&
+              job.vesselLength + ' ft '}
+
+            {job.vesselName || 'Unnamed vessel'}
 
           </p>
 
         </div>
 
-      </div>
+        <div>
 
-      <div className="divide-y divide-app-border bg-app-background px-4">
+          <p className="text-xs text-app-muted">
 
-        {details.map(detail => (
+            Scheduled Appointment
 
-          <div
-            key={detail.label}
-            className="flex items-start gap-3 py-3"
-          >
+          </p>
 
-            <detail.icon
-              size={19}
-              className="mt-0.5 shrink-0 text-brand-secondary"
-            />
+          <p className="mt-1 font-semibold">
 
-            <div className="min-w-0">
+            {date(job.scheduledStart)}
 
-              <p className="text-xs font-medium text-app-muted">
+          </p>
 
-                {detail.label}
-
-              </p>
-
-              <p className="mt-1 break-words text-sm font-semibold text-app-text">
-
-                {detail.value}
-
-              </p>
-
-            </div>
-
-          </div>
-
-        ))}
+        </div>
 
       </div>
 
     </div>
-
-  )
-
-}
-
-// ==========================================
-// INDIVIDUAL REQUEST CARD
-// ==========================================
-
-function RequestCard({
-  request,
-  job,
-  expanded,
-  onToggle,
-  onCancel,
-  saving
-}: {
-  request: EquipmentRequest
-  job?: AssignedJob
-  expanded: boolean
-  onToggle: () => void
-  onCancel: () => void
-  saving: boolean
-}) {
-
-  const [confirmCancel, setConfirmCancel] =
-    useState(false)
-
-  return (
-
-    <article className="overflow-hidden rounded-xl border border-app-border bg-white">
-
-      <button
-        type="button"
-        aria-expanded={expanded}
-        disabled={saving}
-        onClick={() => {
-
-          setConfirmCancel(false)
-          onToggle()
-
-        }}
-        className="flex w-full items-center gap-3 p-4 text-left"
-      >
-
-        <div className="shrink-0 rounded-xl bg-app-background p-3 text-brand-secondary">
-
-          <Package size={22} />
-
-        </div>
-
-        <div className="min-w-0 flex-1">
-
-          <h3 className="break-words text-base font-semibold text-app-text">
-
-            {request.equipmentName}
-
-          </h3>
-
-          <p className="mt-1 text-sm text-app-muted">
-
-            Quantity: {request.quantity}
-
-          </p>
-
-          {request.jobNumber !== null && (
-
-            <p className="mt-1 text-sm font-medium text-brand-secondary">
-
-              Job #{request.jobNumber}
-
-            </p>
-
-          )}
-
-          <div className="mt-2">
-
-            <RequestStatusBadge
-              status={request.status}
-            />
-
-          </div>
-
-        </div>
-
-        {expanded ? (
-
-          <ChevronUp
-            size={20}
-            className="shrink-0 text-app-muted"
-          />
-
-        ) : (
-
-          <ChevronDown
-            size={20}
-            className="shrink-0 text-app-muted"
-          />
-
-        )}
-
-      </button>
-
-      {/* REQUESTED PICKUP TIME */}
-
-      <div className="flex items-center gap-2 px-4 pb-4 text-sm text-app-muted">
-
-        <CalendarDays
-          size={17}
-          className="shrink-0 text-brand-secondary"
-        />
-
-        <span>
-
-          Needed {formatDate(request.neededAt)}
-
-        </span>
-
-      </div>
-
-      {/* EXPANDED INFORMATION */}
-
-      {expanded && (
-
-        <div className="space-y-4 border-t border-app-border p-4">
-
-          {/* ASSOCIATED JOB */}
-
-          {job ? (
-
-            <SelectedJobCard job={job} />
-
-          ) : request.jobId ? (
-
-            <div className="rounded-lg bg-app-background p-4">
-
-              <p className="text-sm font-semibold text-app-text">
-
-                Job #{request.jobNumber ?? 'Unknown'}
-
-              </p>
-
-              <p className="mt-1 text-xs text-app-muted">
-
-                This job is no longer in your
-                active assignments.
-
-              </p>
-
-            </div>
-
-          ) : (
-
-            <div className="rounded-lg bg-app-background p-4">
-
-              <p className="text-sm text-app-muted">
-
-                This request was created before
-                job linking was introduced.
-
-              </p>
-
-            </div>
-
-          )}
-
-          {/* OPTIONAL NOTES */}
-
-          {request.reason && (
-
-            <div>
-
-              <p className="text-xs font-medium text-app-muted">
-
-                Additional Notes
-
-              </p>
-
-              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-app-text">
-
-                {request.reason}
-
-              </p>
-
-            </div>
-
-          )}
-
-          {/* SUBMISSION DATE */}
-
-          <div className="rounded-lg bg-app-background p-3">
-
-            <p className="text-xs font-medium text-app-muted">
-
-              Submitted
-
-            </p>
-
-            <p className="mt-1 text-sm font-medium text-app-text">
-
-              {formatDate(request.createdAt)}
-
-            </p>
-
-          </div>
-
-          {/* CANCELLATION DATE */}
-
-          {request.cancelledAt && (
-
-            <div className="rounded-lg bg-app-background p-3">
-
-              <p className="text-xs font-medium text-app-muted">
-
-                Cancelled
-
-              </p>
-
-              <p className="mt-1 text-sm font-medium text-app-text">
-
-                {formatDate(request.cancelledAt)}
-
-              </p>
-
-            </div>
-
-          )}
-
-          {/* PENDING REQUEST */}
-
-          {request.status === 'pending' && (
-
-            <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
-
-              <Clock3
-                size={19}
-                className="shrink-0 text-amber-700"
-              />
-
-              <p className="text-sm text-amber-800">
-
-                Your request is awaiting management
-                review. Equipment has not yet been
-                reserved.
-
-              </p>
-
-            </div>
-
-          )}
-
-          {/* CANCEL REQUEST */}
-
-          {request.status === 'pending' && (
-
-            confirmCancel ? (
-
-              <div className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-4">
-
-                <p className="text-sm font-semibold text-red-800">
-
-                  Cancel this equipment request?
-
-                </p>
-
-                <p className="text-sm text-red-700">
-
-                  You will need to submit a new
-                  request if you change your mind.
-
-                </p>
-
-                <div className="grid grid-cols-2 gap-3">
-
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() =>
-                      setConfirmCancel(false)
-                    }
-                    className={secondary}
-                  >
-
-                    Keep Request
-
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={onCancel}
-                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-3 text-sm font-semibold text-white disabled:opacity-50"
-                  >
-
-                    {saving && (
-
-                      <LoaderCircle
-                        size={17}
-                        className="animate-spin"
-                      />
-
-                    )}
-
-                    {saving
-                      ? 'Cancelling...'
-                      : 'Confirm'}
-
-                  </button>
-
-                </div>
-
-              </div>
-
-            ) : (
-
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() =>
-                  setConfirmCancel(true)
-                }
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-3 text-sm font-medium text-red-700"
-              >
-
-                <X size={18} />
-
-                Cancel Request
-
-              </button>
-
-            )
-
-          )}
-
-        </div>
-
-      )}
-
-    </article>
 
   )
 
@@ -779,7 +341,7 @@ export default function EmployeeEquipmentRequests({
 
   return (
 
-    <EquipmentRequestsContent
+    <Requests
       key={companyId}
       companyId={companyId}
     />
@@ -789,10 +351,10 @@ export default function EmployeeEquipmentRequests({
 }
 
 // ==========================================
-// EMPLOYEE EQUIPMENT REQUEST CONTENT
+// EMPLOYEE EQUIPMENT REQUESTS
 // ==========================================
 
-function EquipmentRequestsContent({
+function Requests({
   companyId
 }: Props) {
 
@@ -800,114 +362,107 @@ function EquipmentRequestsContent({
   // DATA STATE
   // ========================================
 
-  const [revision, setRevision] =
+  const [data, setData] =
+    useState<Data | null>(null)
+
+  const [revision, reload] =
     useState(0)
-
-  const [result, setResult] =
-    useState<LoadResult | null>(null)
-
-  // ========================================
-  // INTERFACE STATE
-  // ========================================
-
-  const [showForm, setShowForm] =
-    useState(false)
-
-  const [showHistory, setShowHistory] =
-    useState(false)
-
-  const [expandedId, setExpandedId] =
-    useState<string | null>(null)
 
   // ========================================
   // REQUEST FORM STATE
   // ========================================
 
-  const [jobId, setJobId] =
+  const [open, setOpen] =
+    useState(false)
+
+  const [jobId, setJob] =
     useState('')
 
-  const [equipmentId, setEquipmentId] =
+  const [toolId, setTool] =
     useState('')
 
   const [quantity, setQuantity] =
     useState('1')
 
-  const [neededAt, setNeededAt] =
+  const [pickup, setPickup] =
     useState('')
 
   const [notes, setNotes] =
     useState('')
 
-  const [pickupSuggested, setPickupSuggested] =
+  // ========================================
+  // EQUIPMENT VALIDATION STATE
+  // ========================================
+
+  const [check, setCheck] =
+    useState<Check | null>(null)
+
+  const [retry, setRetry] =
+    useState(0)
+
+  const [confirmed, confirm] =
     useState(false)
 
   // ========================================
-  // ACTION STATE
+  // TRANSACTION STATE
   // ========================================
 
   const [saving, setSaving] =
     useState(false)
 
-  const [actionError, setActionError] =
+  const [error, fail] =
     useState('')
 
-  const [success, setSuccess] =
+  const [notice, notify] =
     useState('')
 
-  const requestKey =
-    `${companyId}:${revision}`
+  const [cancelId, setCancel] =
+    useState('')
 
   // ========================================
-  // LOAD EQUIPMENT REQUESTS
+  // LOAD REQUESTS AND ASSIGNED JOBS
   // ========================================
 
   useEffect(() => {
 
-    if (!companyId) return
-
     let active = true
 
-    async function loadRequests() {
+    async function load() {
 
       try {
 
-        const {
-
-          data,
-
-          error
-
-        } = await supabase.rpc(
+        const result = await supabase.rpc(
 
           'employee_equipment_requests',
 
           {
+
             p_company_id: companyId,
+
             p_action: 'read'
+
           }
 
         )
 
-        if (error) {
+        if (result.error) {
 
-          throw new Error(error.message)
+          throw new Error(
+            result.error.message
+          )
 
         }
 
-        const response = validateResponse(
-          data,
-          companyId
-        )
-
         if (active) {
 
-          setResult({
+          setData(
 
-            key: requestKey,
+            validate(
+              result.data,
+              companyId
+            )
 
-            data: response
-
-          })
+          )
 
         }
 
@@ -915,14 +470,195 @@ function EquipmentRequestsContent({
 
         if (active) {
 
-          setResult({
+          fail(
 
-            key: requestKey,
+            err instanceof Error
+              ? err.message
+              : 'Unable to load requests.'
 
-            error:
-              err instanceof Error
-                ? err.message
-                : 'Unable to load equipment requests.'
+          )
+
+        }
+
+      }
+
+    }
+
+    void load()
+
+    return () => {
+
+      active = false
+
+    }
+
+  }, [
+    companyId,
+    revision
+  ])
+
+  // ========================================
+  // SELECTED JOB AND TOOL
+  // ========================================
+
+  const job = data?.jobs.find(
+    item => item.id === jobId
+  )
+
+  const tool = data?.tools.find(
+    item => item.id === toolId
+  )
+
+  const checkId = open
+    ? job?.id
+    : undefined
+
+  // ========================================
+  // LOAD JOB EQUIPMENT REQUIREMENTS
+  // ========================================
+
+  useEffect(() => {
+
+    if (!checkId) return
+
+    const id = checkId
+
+    let active = true
+
+    async function loadRules() {
+
+      try {
+
+        const {
+
+          data: result,
+
+          error
+
+        } = await supabase.rpc(
+
+          'manage_job_equipment_readiness',
+
+          {
+
+            p_company_id: companyId,
+
+            p_job_id: id,
+
+            p_action: 'read'
+
+          }
+
+        )
+
+        // ==================================
+        // VERIFY JOB RESPONSE
+        // ==================================
+
+        if (
+
+          error ||
+
+          result?.jobId !== id ||
+
+          !Array.isArray(result.equipment)
+
+        ) {
+
+          throw new Error(
+            'Equipment checklist unavailable.'
+          )
+
+        }
+
+        // ==================================
+        // BUILD EQUIPMENT REQUIREMENT MAP
+        // ==================================
+
+        const rules = new Map<string, boolean>()
+
+        for (const item of result.equipment) {
+
+          // Consumables will be handled
+          // separately in a future update.
+
+          if (item?.type === 'consumable') {
+
+            continue
+
+          }
+
+          if (
+
+            item?.type !== 'tool' ||
+
+            !item.equipmentId ||
+
+            typeof item.required !== 'boolean'
+
+          ) {
+
+            throw new Error(
+              'Invalid equipment checklist.'
+            )
+
+          }
+
+          // Required takes priority if an
+          // equipment type appears multiple times.
+
+          rules.set(
+
+            item.equipmentId,
+
+            item.required ||
+
+            rules.get(item.equipmentId) === true
+
+          )
+
+        }
+
+        // ==================================
+        // STORE VERIFIED REQUIREMENTS
+        // ==================================
+
+        if (active) {
+
+          setCheck({
+
+            jobId: id,
+
+            failed: false,
+
+            rules:
+
+              result.configured === true &&
+
+              rules.size > 0
+
+                ? rules
+
+                : null
+
+          })
+
+        }
+
+      } catch {
+
+        // Missing requirements must never
+        // incorrectly classify a tool.
+
+        if (active) {
+
+          setCheck({
+
+            jobId: id,
+
+            rules: null,
+
+            failed: true
 
           })
 
@@ -932,185 +668,312 @@ function EquipmentRequestsContent({
 
     }
 
-    void loadRequests()
+    void loadRules()
 
     return () => {
+
       active = false
+
     }
 
   }, [
     companyId,
-    requestKey
+    checkId,
+    retry
   ])
 
   // ========================================
-  // CURRENT DATA
-  // ========================================
-
-  const currentResult =
-    result?.key === requestKey
-      ? result
-      : null
-
-  const data = currentResult?.data
-
-  const loading =
-    Boolean(companyId) && !currentResult
-
-  const jobs = data?.jobs ?? []
-
-  const tools = data?.tools ?? []
-
-  const requests = data?.requests ?? []
-
-  // ========================================
-  // SELECTED JOB AND EQUIPMENT
-  // ========================================
-
-  const selectedJob = jobs.find(
-    job => job.id === jobId
-  )
-
-  const selectedTool = tools.find(
-    tool => tool.id === equipmentId
-  )
-
-  // ========================================
-  // REQUEST FILTERING
-  // ========================================
-
-  const activeRequests = requests.filter(
-    request =>
-
-      request.status === 'pending' ||
-      request.status === 'approved' ||
-      request.status === 'reserved'
-
-  )
-
-  const previousRequests = requests.filter(
-    request =>
-
-      request.status === 'cancelled' ||
-      request.status === 'fulfilled' ||
-      request.status === 'denied'
-
-  )
-
-  const pendingCount = requests.filter(
-    request => request.status === 'pending'
-  ).length
-
-  // ========================================
-  // DATE AND QUANTITY VALIDATION
-  // ========================================
-
-  const quantityNumber = Number(quantity)
-
-  const requestedDate = neededAt
-    ? new Date(neededAt)
-    : null
-
-  const validDate = Boolean(
-
-    requestedDate &&
-
-    Number.isFinite(requestedDate.getTime()) &&
-
-    localInput(requestedDate.getTime()) === neededAt
-
-  )
-
-  const scheduledStart =
-    selectedJob?.scheduledStart
-      ? Date.parse(selectedJob.scheduledStart)
-      : null
-
-  const pickupAfterAppointment = Boolean(
-
-    validDate &&
-
-    requestedDate &&
-
-    scheduledStart !== null &&
-
-    Number.isFinite(scheduledStart) &&
-
-    requestedDate.getTime() > scheduledStart
-
-  )
-
-  const canSubmit = Boolean(
-
-    selectedJob &&
-
-    selectedTool &&
-
-    Number.isSafeInteger(quantityNumber) &&
-
-    quantityNumber >= 1 &&
-
-    quantityNumber <= 2147483647 &&
-
-    validDate &&
-
-    !saving
-
-  )
-
-  // ========================================
-  // HANDLE JOB SELECTION
+  // CHANGE ASSIGNED JOB
   // ========================================
 
   function changeJob(id: string) {
 
-    setJobId(id)
-
-    setActionError('')
-
-    const job = jobs.find(
+    const selected = data?.jobs.find(
       item => item.id === id
     )
 
-    if (!job) {
+    const suggested =
 
-      setNeededAt('')
+      Date.parse(
+        selected?.scheduledStart ?? ''
+      )
 
-      setPickupSuggested(false)
+      - 3600000
+
+    // Suggest pickup one hour before the job.
+
+    setPickup(
+
+      suggested > Date.now() + 60000
+
+        ? localTime(suggested)
+
+        : ''
+
+    )
+
+    setJob(id)
+
+    setTool('')
+
+    setCheck(null)
+
+    confirm(false)
+
+    fail('')
+
+  }
+
+  // ========================================
+  // RESET REQUEST FORM
+  // ========================================
+
+  function reset() {
+
+    changeJob('')
+
+    setQuantity('1')
+
+    setNotes('')
+
+    setOpen(false)
+
+  }
+
+  // ========================================
+  // CURRENT JOB REQUIREMENTS
+  // ========================================
+
+  const current =
+
+    check?.jobId === jobId
+
+      ? check
+
+      : null
+
+  const rules = current?.rules
+
+  // ========================================
+  // CLASSIFY SELECTED EQUIPMENT
+  // ========================================
+
+  function group(
+    id: string
+  ): keyof typeof groups {
+
+    // No verified equipment checklist
+
+    if (!rules) {
+
+      return 'unknown'
+
+    }
+
+    // Equipment is absent from the checklist
+
+    if (!rules.has(id)) {
+
+      return 'extra'
+
+    }
+
+    // Equipment is required or optional
+
+    return rules.get(id)
+
+      ? 'required'
+
+      : 'optional'
+
+  }
+
+  const kind = group(toolId)
+
+  // ========================================
+  // FORM VALIDATION
+  // ========================================
+
+  const count = Number(quantity)
+
+  const ms = Date.parse(pickup)
+
+  const validDate =
+
+    Number.isFinite(ms) &&
+
+    localTime(ms) === pickup
+
+  const ready =
+
+    job &&
+
+    tool &&
+
+    current &&
+
+    validDate &&
+
+    Number.isInteger(count) &&
+
+    count > 0 &&
+
+    count <= 2147483647 &&
+
+    (
+      kind !== 'extra' ||
+      confirmed
+    )
+
+  // ========================================
+  // SUBMIT OR CANCEL EQUIPMENT REQUEST
+  // ========================================
+
+  async function save(cancel?: string) {
+
+    if (
+
+      !data ||
+
+      saving ||
+
+      (!cancel && !ready)
+
+    ) {
 
       return
 
     }
 
-    const suggestion = suggestedPickup(
-      job.scheduledStart
-    )
+    if (!cancel && ms <= Date.now()) {
 
-    setNeededAt(suggestion)
+      fail(
+        'Choose a future pickup time.'
+      )
 
-    setPickupSuggested(Boolean(suggestion))
+      return
 
-  }
+    }
 
-  // ========================================
-  // RESET FORM
-  // ========================================
+    setSaving(true)
 
-  function resetForm() {
+    fail('')
 
-    setJobId('')
+    notify('')
 
-    setEquipmentId('')
+    try {
 
-    setQuantity('1')
+      const args = cancel
 
-    setNeededAt('')
+        ? {
 
-    setNotes('')
+            p_action: 'cancel',
 
-    setPickupSuggested(false)
+            p_request_id: cancel
 
-    setActionError('')
+          }
+
+        : {
+
+            p_action: 'submit',
+
+            p_job_id: jobId,
+
+            p_equipment_id: toolId,
+
+            p_quantity: count,
+
+            p_needed_at:
+              new Date(ms).toISOString(),
+
+            p_reason:
+              notes.trim() || null
+
+          }
+
+      const result = await supabase.rpc(
+
+        'employee_equipment_requests',
+
+        {
+
+          p_company_id: companyId,
+
+          ...args
+
+        }
+
+      )
+
+      if (result.error) {
+
+        throw new Error(
+          result.error.message
+        )
+
+      }
+
+      const updated = validate(
+        result.data,
+        companyId
+      )
+
+      if (
+
+        !updated.savedId ||
+
+        (
+          cancel &&
+          updated.savedId !== cancel
+        )
+
+      ) {
+
+        throw new Error(
+          'Refresh to verify your request before trying again.'
+        )
+
+      }
+
+      setData(updated)
+
+      setCancel('')
+
+      if (!cancel) {
+
+        reset()
+
+      }
+
+      notify(
+
+        cancel
+
+          ? 'Request cancelled.'
+
+          : 'Request submitted for Job #' +
+            job?.jobNumber +
+            '.'
+
+      )
+
+    } catch (err) {
+
+      fail(
+
+        err instanceof Error
+
+          ? err.message
+
+          : 'Could not save your request.'
+
+      )
+
+    } finally {
+
+      setSaving(false)
+
+    }
 
   }
 
@@ -1120,252 +983,75 @@ function EquipmentRequestsContent({
 
   function refresh() {
 
-    setActionError('')
+    setData(null)
 
-    setSuccess('')
+    setCheck(null)
 
-    setRevision(previous => previous + 1)
+    confirm(false)
 
-  }
+    setCancel('')
 
-  // ========================================
-  // SUBMIT EQUIPMENT REQUEST
-  // ========================================
+    fail('')
 
-  async function submitRequest() {
+    notify('')
 
-    if (
-
-      !canSubmit ||
-
-      !requestedDate ||
-
-      !selectedJob ||
-
-      !selectedTool ||
-
-      saving
-
-    ) {
-      return
-    }
-
-    if (requestedDate.getTime() <= Date.now()) {
-
-      setActionError(
-        'Please select a future pickup date and time.'
-      )
-
-      return
-
-    }
-
-    setSaving(true)
-
-    setActionError('')
-
-    setSuccess('')
-
-    try {
-
-      const {
-
-        data: response,
-
-        error
-
-      } = await supabase.rpc(
-
-        'employee_equipment_requests',
-
-        {
-
-          p_company_id: companyId,
-
-          p_action: 'submit',
-
-          p_job_id: selectedJob.id,
-
-          p_equipment_id: selectedTool.id,
-
-          p_quantity: quantityNumber,
-
-          p_needed_at:
-            requestedDate.toISOString(),
-
-          p_reason:
-            notes.trim() || null
-
-        }
-
-      )
-
-      if (error) {
-
-        throw new Error(error.message)
-
-      }
-
-      const updatedData = validateResponse(
-        response,
-        companyId
-      )
-
-      if (!updatedData.savedId) {
-
-        throw new Error(
-          'Unable to verify the request. Refresh before submitting again.'
-        )
-
-      }
-
-      setResult({
-
-        key: requestKey,
-
-        data: updatedData
-
-      })
-
-      setSuccess(
-        `${selectedTool.name} requested successfully for Job #${selectedJob.jobNumber}.`
-      )
-
-      setExpandedId(updatedData.savedId)
-
-      resetForm()
-
-      setShowForm(false)
-
-    } catch (err) {
-
-      setActionError(
-
-        err instanceof Error
-          ? err.message
-          : 'Unable to submit equipment request.'
-
-      )
-
-    } finally {
-
-      setSaving(false)
-
-    }
+    reload(previous => previous + 1)
 
   }
 
   // ========================================
-  // CANCEL EQUIPMENT REQUEST
+  // LOADING AND ERRORS
   // ========================================
 
-  async function cancelRequest(
-    requestId: string
-  ) {
-
-    if (saving) return
-
-    setSaving(true)
-
-    setActionError('')
-
-    setSuccess('')
-
-    try {
-
-      const {
-
-        data: response,
-
-        error
-
-      } = await supabase.rpc(
-
-        'employee_equipment_requests',
-
-        {
-
-          p_company_id: companyId,
-
-          p_action: 'cancel',
-
-          p_request_id: requestId
-
-        }
-
-      )
-
-      if (error) {
-
-        throw new Error(error.message)
-
-      }
-
-      const updatedData = validateResponse(
-        response,
-        companyId
-      )
-
-      if (updatedData.savedId !== requestId) {
-
-        throw new Error(
-          'Unable to verify cancellation. Refresh your requests.'
-        )
-
-      }
-
-      setResult({
-
-        key: requestKey,
-
-        data: updatedData
-
-      })
-
-      setExpandedId(null)
-
-      setSuccess(
-        'Equipment request cancelled successfully.'
-      )
-
-    } catch (err) {
-
-      setActionError(
-
-        err instanceof Error
-          ? err.message
-          : 'Unable to cancel equipment request.'
-
-      )
-
-    } finally {
-
-      setSaving(false)
-
-    }
-
-  }
-
-  // ========================================
-  // LOADING
-  // ========================================
-
-  if (loading) {
+  if (!data) {
 
     return (
 
-      <div className={`${panel} flex items-center justify-center gap-3`}>
+      <div className={panel}>
 
-        <LoaderCircle
-          size={22}
-          className="animate-spin text-brand-secondary"
-        />
+        {error ? (
 
-        <p className="text-sm text-app-muted">
+          <>
 
-          Loading equipment requests...
+            <p
+              role="alert"
+              className="text-red-700"
+            >
 
-        </p>
+              {error}
+
+            </p>
+
+            <button
+              type="button"
+              className={button}
+              onClick={refresh}
+            >
+
+              Try Again
+
+            </button>
+
+          </>
+
+        ) : (
+
+          <div className="flex items-center justify-center gap-3 py-5">
+
+            <RefreshCw
+              size={20}
+              className="animate-spin text-brand-secondary"
+            />
+
+            <span className={muted}>
+
+              Loading equipment requests...
+
+            </span>
+
+          </div>
+
+        )}
 
       </div>
 
@@ -1374,43 +1060,212 @@ function EquipmentRequestsContent({
   }
 
   // ========================================
-  // LOAD ERROR
+  // REQUEST FILTERING
   // ========================================
 
-  if (!data) {
+  const pending = data.requests.filter(
+    request => request.status === 'pending'
+  ).length
+
+  const active = data.requests.filter(
+    request =>
+
+      [
+
+        'pending',
+
+        'approved',
+
+        'reserved'
+
+      ].includes(request.status)
+
+  )
+
+  const history = data.requests.filter(
+    request => !active.includes(request)
+  )
+
+  // ========================================
+  // INDIVIDUAL REQUEST CARD
+  // ========================================
+
+  function card(request: RequestItem) {
+
+    const linked = data?.jobs.find(
+      item => item.id === request.jobId
+    )
 
     return (
 
-      <div className={`${panel} space-y-4`}>
+      <details
+        key={request.id}
+        className={panel}
+      >
 
-        <div
-          role="alert"
-          className="flex items-start gap-3 text-sm text-red-700"
-        >
+        <summary className="cursor-pointer">
 
-          <AlertCircle
-            size={20}
-            className="shrink-0"
-          />
+          <strong>
 
-          {currentResult?.error ||
-            'Equipment requests are unavailable.'}
+            {request.equipmentName}
 
-        </div>
+            {' × '}
 
-        <button
-          type="button"
-          onClick={refresh}
-          className={`${secondary} w-full`}
-        >
+            {request.quantity}
 
-          <RefreshCw size={18} />
+          </strong>
 
-          Try Again
+          <span
+            className={
+              'ml-2 rounded-full px-2 py-1 text-xs capitalize ' +
+              colors[request.status]
+            }
+          >
 
-        </button>
+            {request.status}
 
-      </div>
+          </span>
+
+          <span className="mt-2 block text-sm text-brand-secondary">
+
+            {request.jobNumber != null
+
+              ? 'Job #' + request.jobNumber
+
+              : 'Earlier request'}
+
+            {' · '}
+
+            {date(request.neededAt)}
+
+          </span>
+
+        </summary>
+
+        {/* ASSOCIATED JOB */}
+
+        {linked ? (
+
+          <JobInfo job={linked} />
+
+        ) : (
+
+          <p className={muted}>
+
+            {request.jobId
+
+              ? 'This job is no longer in your active assignments.'
+
+              : 'Created before job linking.'}
+
+          </p>
+
+        )}
+
+        {/* OPTIONAL NOTES */}
+
+        {request.reason && (
+
+          <div>
+
+            <p className="text-xs text-app-muted">
+
+              Additional Notes
+
+            </p>
+
+            <p className="mt-1 whitespace-pre-wrap break-words">
+
+              {request.reason}
+
+            </p>
+
+          </div>
+
+        )}
+
+        <p className={muted}>
+
+          Submitted {date(request.createdAt)}
+
+        </p>
+
+        {request.cancelledAt && (
+
+          <p className={muted}>
+
+            Cancelled {date(request.cancelledAt)}
+
+          </p>
+
+        )}
+
+        {/* CANCEL PENDING REQUEST */}
+
+        {request.status === 'pending' && (
+
+          cancelId === request.id ? (
+
+            <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4">
+
+              <p className="font-semibold text-red-800">
+
+                Cancel this request?
+
+              </p>
+
+              <div className="grid grid-cols-2 gap-2">
+
+                <button
+                  type="button"
+                  className={button}
+                  disabled={saving}
+                  onClick={() =>
+                    setCancel('')
+                  }
+                >
+
+                  Keep Request
+
+                </button>
+
+                <button
+                  type="button"
+                  className={button + ' text-red-700'}
+                  disabled={saving}
+                  onClick={() =>
+                    void save(request.id)
+                  }
+                >
+
+                  Confirm Cancellation
+
+                </button>
+
+              </div>
+
+            </div>
+
+          ) : (
+
+            <button
+              type="button"
+              disabled={saving}
+              className={button + ' w-full text-red-700'}
+              onClick={() =>
+                setCancel(request.id)
+              }
+            >
+
+              Cancel Request
+
+            </button>
+
+          )
+
+        )}
+
+      </details>
 
     )
 
@@ -1422,31 +1277,34 @@ function EquipmentRequestsContent({
 
   return (
 
-    <section className="space-y-4">
+    <section className="space-y-4 text-sm text-app-text">
 
       {/* REQUEST HEADER */}
 
-      <div className={`${panel} space-y-4`}>
+      <div className={panel}>
 
         <div className="flex items-center gap-3">
 
-          <div className="rounded-xl bg-app-background p-3 text-brand-secondary">
+          <div className="rounded-xl bg-app-background p-3">
 
-            <ClipboardList size={24} />
+            <ClipboardList
+              size={24}
+              className="text-brand-secondary"
+            />
 
           </div>
 
-          <div className="min-w-0 flex-1">
+          <div className="flex-1">
 
-            <h2 className="text-lg font-semibold text-app-text">
+            <h2 className="text-lg font-semibold">
 
               My Requests
 
             </h2>
 
-            <p className="mt-1 text-xs text-app-muted">
+            <p className={muted}>
 
-              {pendingCount} pending management review
+              {pending} pending management review
 
             </p>
 
@@ -1454,10 +1312,10 @@ function EquipmentRequestsContent({
 
           <button
             type="button"
-            aria-label="Refresh equipment requests"
+            aria-label="Refresh requests"
+            className={button}
             disabled={saving}
             onClick={refresh}
-            className="rounded-lg border border-app-border p-3 text-brand-secondary"
           >
 
             <RefreshCw size={18} />
@@ -1468,32 +1326,42 @@ function EquipmentRequestsContent({
 
         <button
           type="button"
+          className={primary}
           disabled={saving}
           onClick={() => {
 
-            setActionError('')
+            setOpen(!open)
 
-            setSuccess('')
+            setCheck(null)
 
-            setShowForm(previous => !previous)
+            confirm(false)
+
+            fail('')
+
+            notify('')
 
           }}
-          className={`${primary} w-full`}
         >
 
-          {showForm ? (
+          {open ? (
 
-            <X size={19} />
+            <X
+              className="inline"
+              size={18}
+            />
 
           ) : (
 
-            <Plus size={19} />
+            <Plus
+              className="inline"
+              size={18}
+            />
 
           )}
 
-          {showForm
-            ? 'Close Request Form'
-            : 'Request Equipment'}
+          {open
+            ? ' Close Request Form'
+            : ' Request Equipment'}
 
         </button>
 
@@ -1501,145 +1369,91 @@ function EquipmentRequestsContent({
 
       {/* SUCCESS MESSAGE */}
 
-      {success && (
+      {notice && (
 
-        <div
+        <p
           role="status"
-          className="flex items-start gap-3 rounded-xl border border-green-200 bg-green-50 p-4"
+          className="rounded-xl bg-green-50 p-4 text-green-800"
         >
 
-          <CheckCircle2
-            size={20}
-            className="shrink-0 text-green-600"
-          />
+          {notice}
 
-          <p className="min-w-0 flex-1 text-sm text-green-800">
-
-            {success}
-
-          </p>
-
-          <button
-            type="button"
-            aria-label="Dismiss confirmation"
-            onClick={() => setSuccess('')}
-            className="text-green-700"
-          >
-
-            <X size={18} />
-
-          </button>
-
-        </div>
+        </p>
 
       )}
 
-      {/* ACTION ERROR */}
+      {/* ERROR MESSAGE */}
 
-      {actionError && (
+      {error && (
 
-        <div
+        <p
           role="alert"
-          className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4"
+          className="rounded-xl bg-red-50 p-4 text-red-800"
         >
 
-          <AlertCircle
-            size={20}
-            className="shrink-0 text-red-600"
-          />
+          {error}
 
-          <p className="min-w-0 flex-1 text-sm text-red-800">
-
-            {actionError}
-
-          </p>
-
-        </div>
+        </p>
 
       )}
 
       {/* REQUEST FORM */}
 
-      {showForm && (
+      {open && (
 
-        <div className={`${panel} space-y-5`}>
+        <fieldset
+          className={panel + ' min-w-0'}
+          disabled={saving}
+        >
 
-          <div>
+          <h3 className="text-lg font-semibold">
 
-            <h3 className="text-lg font-semibold text-app-text">
+            Request Equipment
 
-              Request Equipment
+          </h3>
 
-            </h3>
+          {!data.jobs.length ? (
 
-            <p className="mt-1 text-sm leading-relaxed text-app-muted">
+            <div className="rounded-xl bg-app-background p-5">
 
-              Select an assigned job and the
-              equipment you need to complete it.
-
-            </p>
-
-          </div>
-
-          {/* NO ASSIGNED JOBS */}
-
-          {jobs.length === 0 ? (
-
-            <div className="rounded-xl border border-app-border bg-app-background p-6 text-center">
-
-              <BriefcaseBusiness
-                size={36}
-                className="mx-auto mb-3 text-app-muted"
-              />
-
-              <p className="font-semibold text-app-text">
+              <p className="font-semibold">
 
                 No active assignments
 
               </p>
 
-              <p className="mt-2 text-sm leading-relaxed text-app-muted">
+              <p className="mt-2 text-sm text-app-muted">
 
-                Equipment requests require an
-                active job assignment. Contact
-                management if a job is missing.
+                Contact management if a job is missing.
 
               </p>
 
             </div>
 
-          ) : tools.length === 0 ? (
+          ) : !data.tools.length ? (
 
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+            <p className="rounded-lg bg-amber-50 p-4 text-amber-800">
 
-              No active tools are available in
-              the equipment catalog.
+              No active tools in the catalog.
 
-            </div>
+            </p>
 
           ) : (
 
-            <fieldset
-              disabled={saving}
-              className="min-w-0 space-y-5"
-            >
+            <>
 
-              {/* ASSIGNED JOB SELECTION */}
+              {/* ASSIGNED JOB DROPDOWN */}
 
-              <label className="block">
+              <label className="block font-medium">
 
-                <span className={labelStyle}>
-
-                  Assigned Job
-
-                </span>
+                Assigned Job
 
                 <select
-                  value={selectedJob ? jobId : ''}
+                  className={field}
+                  value={job?.id ?? ''}
                   onChange={event =>
                     changeJob(event.target.value)
                   }
-                  className={field}
                 >
 
                   <option value="">
@@ -1648,27 +1462,27 @@ function EquipmentRequestsContent({
 
                   </option>
 
-                  {jobs.map(job => (
+                  {data.jobs.map(item => (
 
                     <option
-                      key={job.id}
-                      value={job.id}
+                      key={item.id}
+                      value={item.id}
                     >
 
-                      #{job.jobNumber}
+                      #{item.jobNumber}
 
                       {' - '}
 
-                      {job.serviceName}
+                      {item.serviceName}
 
                       {' - '}
 
-                      {job.vesselName ||
-                        job.customerName}
+                      {item.vesselName ||
+                        item.customerName}
 
                       {' - '}
 
-                      {formatDate(job.scheduledStart)}
+                      {date(item.scheduledStart)}
 
                     </option>
 
@@ -1676,131 +1490,303 @@ function EquipmentRequestsContent({
 
                 </select>
 
-                <span className="mt-2 block text-xs text-app-muted">
-
-                  {jobs.length} active assignment(s)
-
-                </span>
-
               </label>
 
-              {/* JOB REMOVED AFTER REFRESH */}
+              {/* REMOVED ASSIGNMENT */}
 
-              {jobId && !selectedJob && (
+              {jobId && !job && (
 
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                <p className="rounded-lg bg-amber-50 p-4 text-amber-800">
 
-                  Your previous job selection is
-                  no longer available. Select another
-                  active assignment.
+                  This assignment is no longer
+                  available. Select another job.
 
-                </div>
+                </p>
 
               )}
 
-              {/* SELECTED JOB DETAILS */}
-
-              {selectedJob && (
+              {job && (
 
                 <>
 
-                  <SelectedJobCard
-                    job={selectedJob}
-                  />
+                  {/* JOB INFORMATION */}
 
-                  {/* EQUIPMENT SELECTION */}
+                  <JobInfo job={job} />
 
-                  <label className="block">
+                  {/* VERIFY JOB REQUIREMENTS */}
 
-                    <span className={labelStyle}>
+                  {!current ? (
 
-                      Equipment Needed
-
-                    </span>
-
-                    <select
-                      value={selectedTool ? equipmentId : ''}
-                      onChange={event => {
-
-                        setEquipmentId(
-                          event.target.value
-                        )
-
-                        setActionError('')
-
-                      }}
-                      className={field}
+                    <div
+                      role="status"
+                      className="flex items-center gap-3 rounded-lg bg-app-background p-4"
                     >
 
-                      <option value="">
-
-                        Select equipment
-
-                      </option>
-
-                      {tools.map(tool => (
-
-                        <option
-                          key={tool.id}
-                          value={tool.id}
-                        >
-
-                          {tool.name}
-
-                        </option>
-
-                      ))}
-
-                    </select>
-
-                  </label>
-
-                  {/* EQUIPMENT INFORMATION */}
-
-                  {selectedTool && (
-
-                    <div className="flex items-start gap-3 rounded-xl bg-app-background p-4">
-
-                      <Package
-                        size={22}
-                        className="shrink-0 text-brand-secondary"
+                      <RefreshCw
+                        size={18}
+                        className="animate-spin text-brand-secondary"
                       />
 
-                      <div className="min-w-0">
+                      Checking job equipment...
 
-                        <p className="break-words font-semibold text-app-text">
+                    </div>
 
-                          {selectedTool.name}
+                  ) : (
 
-                        </p>
+                    <>
 
-                        {selectedTool.description && (
+                      {/* NO EQUIPMENT CONFIGURATION */}
 
-                          <p className="mt-1 break-words text-sm leading-relaxed text-app-muted">
+                      {!rules && (
 
-                            {selectedTool.description}
+                        <div className="rounded-lg bg-slate-100 p-4">
+
+                          <p className="font-medium">
+
+                            {current.failed
+
+                              ? 'Could not load this job’s checklist.'
+
+                              : 'No tool checklist is configured for this job.'}
 
                           </p>
 
-                        )}
+                          <p className="mt-1 text-sm text-slate-600">
 
-                      </div>
+                            You can still request equipment.
 
-                    </div>
+                          </p>
+
+                          <button
+                            type="button"
+                            className="mt-3 font-semibold text-brand-secondary underline"
+                            onClick={() => {
+
+                              confirm(false)
+
+                              setCheck(null)
+
+                              setRetry(
+                                previous => previous + 1
+                              )
+
+                            }}
+                          >
+
+                            Recheck
+
+                          </button>
+
+                        </div>
+
+                      )}
+
+                      {/* EQUIPMENT DROPDOWN */}
+
+                      <label className="block font-medium">
+
+                        Equipment Needed
+
+                        <select
+                          className={field}
+                          value={tool?.id ?? ''}
+                          onChange={event => {
+
+                            setTool(
+                              event.target.value
+                            )
+
+                            confirm(false)
+
+                            fail('')
+
+                          }}
+                        >
+
+                          <option value="">
+
+                            Select equipment
+
+                          </option>
+
+                          {Object.entries(groups).map(
+
+                            ([key, label]) => {
+
+                              const items =
+                                data.tools.filter(
+
+                                  item =>
+                                    group(item.id) === key
+
+                                )
+
+                              return items.length ? (
+
+                                <optgroup
+                                  key={key}
+                                  label={label}
+                                >
+
+                                  {items.map(item => (
+
+                                    <option
+                                      key={item.id}
+                                      value={item.id}
+                                    >
+
+                                      {item.name}
+
+                                    </option>
+
+                                  ))}
+
+                                </optgroup>
+
+                              ) : null
+
+                            }
+
+                          )}
+
+                        </select>
+
+                      </label>
+
+                      {/* EQUIPMENT INTELLIGENCE */}
+
+                      {tool && (
+
+                        <div
+                          aria-live="polite"
+                          className="space-y-3"
+                        >
+
+                          {/* REQUIRED EQUIPMENT */}
+
+                          {kind === 'required' && (
+
+                            <div className="rounded-xl border border-green-200 bg-green-50 p-4 text-green-800">
+
+                              <p className="font-semibold">
+
+                                Required Equipment
+
+                              </p>
+
+                              <p className="mt-1">
+
+                                {tool.name} is required
+                                for this job.
+
+                              </p>
+
+                            </div>
+
+                          )}
+
+                          {/* OPTIONAL EQUIPMENT */}
+
+                          {kind === 'optional' && (
+
+                            <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-800">
+
+                              <p className="font-semibold">
+
+                                Optional Equipment
+
+                              </p>
+
+                              <p className="mt-1">
+
+                                {tool.name} is optional
+                                for this job.
+
+                              </p>
+
+                            </div>
+
+                          )}
+
+                          {/* UNLISTED EQUIPMENT WARNING */}
+
+                          {kind === 'extra' && (
+
+                            <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">
+
+                              <p className="font-semibold">
+
+                                This job may not need this tool.
+
+                              </p>
+
+                              <p className="leading-relaxed">
+
+                                {tool.name} isn’t on the
+                                equipment checklist for
+
+                                {' '}
+
+                                <strong>
+                                  {job.serviceName}
+                                </strong>
+
+                                {' '}
+
+                                (Job #{job.jobNumber}).
+
+                              </p>
+
+                              <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-white/60 p-3 font-semibold">
+
+                                <input
+                                  className="h-5 w-5 shrink-0 accent-brand-primary"
+                                  type="checkbox"
+                                  checked={confirmed}
+                                  onChange={event =>
+                                    confirm(
+                                      event.target.checked
+                                    )
+                                  }
+                                />
+
+                                I still need this tool
+                                for this job.
+
+                              </label>
+
+                            </div>
+
+                          )}
+
+                          {/* EQUIPMENT DESCRIPTION */}
+
+                          {tool.description && (
+
+                            <p className={muted}>
+
+                              {tool.description}
+
+                            </p>
+
+                          )}
+
+                        </div>
+
+                      )}
+
+                    </>
 
                   )}
 
                   {/* QUANTITY */}
 
-                  <label className="block">
+                  <label className="block font-medium">
 
-                    <span className={labelStyle}>
-
-                      Quantity Needed
-
-                    </span>
+                    Quantity Needed
 
                     <input
+                      className={field}
                       type="number"
                       inputMode="numeric"
                       min={1}
@@ -1809,126 +1795,75 @@ function EquipmentRequestsContent({
                       onChange={event =>
                         setQuantity(event.target.value)
                       }
-                      className={field}
                     />
 
                   </label>
 
-                  {/* PICKUP DATE AND TIME */}
+                  {/* COLLECTION TIME */}
 
-                  <label className="block">
+                  <label className="block font-medium">
 
-                    <span className={labelStyle}>
-
-                      Needed By
-
-                    </span>
+                    Needed By
 
                     <input
-                      type="datetime-local"
-                      value={neededAt}
-                      onChange={event => {
-
-                        setNeededAt(
-                          event.target.value
-                        )
-
-                        setPickupSuggested(false)
-
-                        setActionError('')
-
-                      }}
                       className={field}
+                      type="datetime-local"
+                      value={pickup}
+                      onChange={event =>
+                        setPickup(event.target.value)
+                      }
                     />
 
-                    {pickupSuggested && (
+                    <span className="mt-2 block text-xs font-normal text-app-muted">
 
-                      <span className="mt-2 flex items-start gap-2 text-xs text-green-700">
-
-                        <CheckCircle2
-                          size={15}
-                          className="shrink-0"
-                        />
-
-                        Suggested pickup is one hour
-                        before your appointment.
-                        You can adjust this time.
-
-                      </span>
-
-                    )}
-
-                    {!neededAt && (
-
-                      <span className="mt-2 block text-xs text-app-muted">
-
-                        Select a future pickup
-                        date and time.
-
-                      </span>
-
-                    )}
-
-                    <span className="mt-2 block text-xs text-app-muted">
-
-                      Enter pickup time in your
-                      device's local time zone.
+                      Pickup time uses your device's
+                      local time zone.
 
                     </span>
 
                   </label>
 
-                  {/* COMPANY TIME PREVIEW */}
+                  {/* COMPANY TIME */}
 
-                  {validDate && requestedDate && (
+                  {validDate && (
 
-                    <div className="flex items-center gap-3 rounded-lg bg-app-background p-3">
+                    <p className={muted}>
 
-                      <CalendarDays
-                        size={20}
-                        className="shrink-0 text-brand-secondary"
-                      />
+                      Company pickup time
 
-                      <div>
+                      {' · '}
 
-                        <p className="text-xs text-app-muted">
+                      {date(
+                        new Date(ms).toISOString()
+                      )}
 
-                          Pickup in Company Time
+                    </p>
 
-                        </p>
+                  )}
 
-                        <p className="mt-1 text-sm font-medium text-app-text">
+                  {pickup && !validDate && (
 
-                          {formatDate(
-                            requestedDate.toISOString()
-                          )}
+                    <p
+                      role="alert"
+                      className="text-red-700"
+                    >
 
-                        </p>
+                      Choose a valid local time.
 
-                      </div>
-
-                    </div>
+                    </p>
 
                   )}
 
                   {/* LATE PICKUP WARNING */}
 
-                  {pickupAfterAppointment && (
+                  {ms > Date.parse(
+                    job.scheduledStart ?? ''
+                  ) && (
 
-                    <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-800">
 
-                      <AlertCircle
-                        size={19}
-                        className="shrink-0 text-amber-700"
-                      />
-
-                      <p className="text-sm text-amber-800">
-
-                        Your requested pickup is after
-                        the scheduled start of this job.
-                        Verify the time before submitting.
-
-                      </p>
+                      Pickup is after the job starts.
+                      Check the time.
 
                     </div>
 
@@ -1936,26 +1871,22 @@ function EquipmentRequestsContent({
 
                   {/* OPTIONAL NOTES */}
 
-                  <label className="block">
+                  <label className="block font-medium">
 
-                    <span className={labelStyle}>
-
-                      Additional Notes (Optional)
-
-                    </span>
+                    Additional Notes (Optional)
 
                     <textarea
+                      className={field}
                       rows={3}
                       maxLength={1000}
-                      placeholder="Specific attachments, accessories or special instructions..."
+                      placeholder="Special requirements or additional instructions..."
                       value={notes}
                       onChange={event =>
                         setNotes(event.target.value)
                       }
-                      className={`${field} resize-none`}
                     />
 
-                    <span className="mt-1 block text-right text-xs text-app-muted">
+                    <span className="mt-1 block text-right text-xs font-normal text-app-muted">
 
                       {notes.length} / 1000
 
@@ -1963,52 +1894,28 @@ function EquipmentRequestsContent({
 
                   </label>
 
-                  {/* REQUEST INFORMATION */}
+                  {/* MANAGEMENT REVIEW */}
 
-                  <div className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4">
+                  <p className={muted}>
 
-                    <AlertCircle
-                      size={19}
-                      className="shrink-0 text-blue-600"
-                    />
+                    Management will review this request
+                    before reserving equipment.
 
-                    <p className="text-sm leading-relaxed text-blue-800">
-
-                      This request will be attached
-                      to Job #{selectedJob.jobNumber}.
-                      Management must review the request
-                      before equipment is reserved.
-
-                    </p>
-
-                  </div>
+                  </p>
 
                   {/* SUBMIT REQUEST */}
 
                   <button
                     type="button"
-                    disabled={!canSubmit}
+                    className={primary}
+                    disabled={!ready || saving}
                     onClick={() =>
-                      void submitRequest()
+                      void save()
                     }
-                    className={`${primary} w-full`}
                   >
 
-                    {saving ? (
-
-                      <LoaderCircle
-                        size={19}
-                        className="animate-spin"
-                      />
-
-                    ) : (
-
-                      <ClipboardList size={19} />
-
-                    )}
-
                     {saving
-                      ? 'Submitting...'
+                      ? 'Saving...'
                       : 'Submit Request'}
 
                   </button>
@@ -2017,208 +1924,83 @@ function EquipmentRequestsContent({
 
               )}
 
-              {/* CANCEL FORM */}
-
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => {
-
-                  resetForm()
-
-                  setShowForm(false)
-
-                }}
-                className={`${secondary} w-full`}
-              >
-
-                Cancel
-
-              </button>
-
-            </fieldset>
+            </>
 
           )}
 
-        </div>
-
-      )}
-
-      {/* ACTIVE REQUESTS */}
-
-      {activeRequests.length > 0 && (
-
-        <div className="space-y-3">
-
-          <div className="flex items-center justify-between">
-
-            <h3 className="text-base font-semibold text-app-text">
-
-              Active Requests
-
-            </h3>
-
-            <span className="rounded-full bg-white px-3 py-1 text-xs font-medium text-app-muted">
-
-              {activeRequests.length}
-
-            </span>
-
-          </div>
-
-          {activeRequests.map(request => (
-
-            <RequestCard
-
-              key={request.id}
-
-              request={request}
-
-              job={jobs.find(
-                job => job.id === request.jobId
-              )}
-
-              expanded={
-                expandedId === request.id
-              }
-
-              saving={saving}
-
-              onToggle={() =>
-
-                setExpandedId(previous =>
-
-                  previous === request.id
-                    ? null
-                    : request.id
-
-                )
-
-              }
-
-              onCancel={() =>
-                void cancelRequest(request.id)
-              }
-
-            />
-
-          ))}
-
-        </div>
-
-      )}
-
-      {/* NO REQUESTS */}
-
-      {!showForm &&
-        activeRequests.length === 0 &&
-        previousRequests.length === 0 && (
-
-          <div className={`${panel} py-10 text-center`}>
-
-            <ClipboardList
-              size={36}
-              className="mx-auto mb-3 text-app-muted"
-            />
-
-            <p className="font-semibold text-app-text">
-
-              No equipment requests
-
-            </p>
-
-            <p className="mt-2 text-sm text-app-muted">
-
-              Equipment requests for your assigned
-              jobs will appear here.
-
-            </p>
-
-          </div>
-
-        )}
-
-      {/* REQUEST HISTORY */}
-
-      {previousRequests.length > 0 && (
-
-        <div className="space-y-3">
+          {/* CANCEL FORM */}
 
           <button
             type="button"
-            aria-expanded={showHistory}
-            onClick={() =>
-              setShowHistory(previous => !previous)
-            }
-            className="flex w-full items-center justify-between rounded-xl border border-app-border bg-white p-4 text-left"
+            className={button + ' w-full'}
+            onClick={reset}
           >
 
-            <div className="flex items-center gap-3">
-
-              <Clock3
-                size={20}
-                className="text-brand-secondary"
-              />
-
-              <span className="text-sm font-semibold text-app-text">
-
-                Request History ({previousRequests.length})
-
-              </span>
-
-            </div>
-
-            {showHistory ? (
-
-              <ChevronUp size={19} />
-
-            ) : (
-
-              <ChevronDown size={19} />
-
-            )}
+            Cancel
 
           </button>
 
-          {showHistory && previousRequests.map(request => (
+        </fieldset>
 
-            <RequestCard
+      )}
 
-              key={request.id}
+      {/* ACTIVE EQUIPMENT REQUESTS */}
 
-              request={request}
+      {!!active.length && (
 
-              job={jobs.find(
-                job => job.id === request.jobId
-              )}
+        <h3 className="text-base font-semibold">
 
-              expanded={
-                expandedId === request.id
-              }
+          Active Requests ({active.length})
 
-              saving={saving}
+        </h3>
 
-              onToggle={() =>
+      )}
 
-                setExpandedId(previous =>
+      {active.map(card)}
 
-                  previous === request.id
-                    ? null
-                    : request.id
+      {/* EMPTY REQUEST HISTORY */}
 
-                )
+      {!data.requests.length && !open && (
 
-              }
+        <div className={panel + ' py-8 text-center'}>
 
-              onCancel={() =>
-                void cancelRequest(request.id)
-              }
+          <ClipboardList
+            size={32}
+            className="mx-auto text-app-muted"
+          />
 
-            />
+          <p className="font-semibold">
 
-          ))}
+            No equipment requests yet.
+
+          </p>
+
+          <p className={muted}>
+
+            Requests for your assigned jobs
+            will appear here.
+
+          </p>
 
         </div>
+
+      )}
+
+      {/* PREVIOUS REQUESTS */}
+
+      {!!history.length && (
+
+        <details className="space-y-3">
+
+          <summary className={button + ' cursor-pointer'}>
+
+            Request History ({history.length})
+
+          </summary>
+
+          {history.map(card)}
+
+        </details>
 
       )}
 
