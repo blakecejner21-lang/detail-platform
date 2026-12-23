@@ -23,6 +23,7 @@ import {
 
 import { supabase } from '../../lib/supabase'
 import PhysicalEquipmentPanel from '../../components/admin/PhysicalEquipmentPanel'
+import EquipmentRequestsPanel from '../../components/admin/EquipmentRequestsPanel'
 
 // ==========================================
 // TYPES
@@ -101,7 +102,7 @@ const tabs = [
   {
     name: 'Requests',
     icon: Package,
-    available: false
+    available: true
   },
   {
     name: 'Transfers',
@@ -721,6 +722,14 @@ export default function EquipmentPage({
       </nav>
 
       {/* PHYSICAL EQUIPMENT */}
+
+      {activeTab === 'Requests' && (
+        <EquipmentRequestsPanel
+          companyId={companyId}
+          demo={demo}
+          onEditorChange={setChildEditorOpen}
+        />
+      )}
 
       {activeTab === 'Physical Equipment' && (
 

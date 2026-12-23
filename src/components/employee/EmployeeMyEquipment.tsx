@@ -31,6 +31,12 @@ type Condition =
   | 'unknown'
 
 type Tool = {
+
+  reservationId?: string | null
+
+  jobNumber?: number | null
+
+
   id: string
   equipmentName: string
   assetCode: string
@@ -44,6 +50,34 @@ type Tool = {
 }
 
 type Data = {
+
+  pickups: {
+
+    id: string
+
+    assetId: string
+
+    assetCode: string
+
+    equipmentName: string
+
+    locationName: string | null
+
+    jobNumber: number | null
+
+    serviceName: string | null
+
+    neededAt: string
+
+    ready: boolean
+
+    quantity: number
+
+    pickedUp: number
+
+  }[]
+
+
 
   companyId: string
 
@@ -121,6 +155,7 @@ const colors = {
 // ==========================================
 
 const sample: Data = {
+  pickups: [],
 
   companyId: 'demo',
 
@@ -268,7 +303,7 @@ function Transaction({
 
       } = await supabase.rpc(
 
-        'employee_custody_034',
+        'employee_pickups_039',
 
         {
 
@@ -294,7 +329,15 @@ function Transaction({
             notes.trim(),
 
           p_confirmed:
-            confirmed
+            confirmed,
+
+          p_reservation_id:
+
+            checkout
+
+              ? tool.reservationId ?? null
+
+              : null
 
         }
 
@@ -435,7 +478,7 @@ function Transaction({
                   {' - '}
                   {item.assetCode}
                   {' '}
-                  {item.locationName}
+                  {item.locationName}{item.reservationId ? ' (Reserved for you - Job #' + item.jobNumber + ')' : ''}
 
                 </option>
 
@@ -449,7 +492,38 @@ function Transaction({
 
             <>
 
-              {/* CURRENT CONDITION */}
+              
+
+  {/* RESERVED EQUIPMENT NOTICE */}
+
+  {checkout && tool.reservationId && (
+
+    <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+
+      <p className="font-semibold text-blue-900">
+
+        Reserved for You
+
+      </p>
+
+      <p className="mt-1 text-sm text-blue-800">
+
+        Job #{tool.jobNumber}
+
+      </p>
+
+      <p className="mt-2 text-sm text-blue-700">
+
+        Confirm pickup only after physically
+        collecting this equipment.
+
+      </p>
+
+    </div>
+
+  )}
+
+  {/* CURRENT CONDITION */}
 
               <div className="rounded-lg bg-app-background p-4">
 
@@ -860,7 +934,7 @@ function Equipment({
 
         } = await supabase.rpc(
 
-          'employee_custody_034',
+          'employee_pickups_039',
 
           {
 
@@ -886,7 +960,7 @@ function Equipment({
 
           !Array.isArray(response.assets) ||
 
-          !Array.isArray(response.available) ||
+          !Array.isArray(response.pickups) || !Array.isArray(response.available) ||
 
           !Array.isArray(response.locations)
 
@@ -1121,7 +1195,7 @@ function Equipment({
             className={requests ? button : primary}
             aria-pressed={!requests}
             onClick={() =>
-              showRequests(false)
+              { showRequests(false); if (requests) refresh() }
             }
           >
 
@@ -1305,7 +1379,237 @@ function Equipment({
 
               </div>
 
-              {/* EQUIPMENT ACTIONS */}
+              
+
+  {/* ================================== */}
+  {/* PERSONAL EQUIPMENT RESERVATIONS    */}
+  {/* ================================== */}
+
+  {!demo && data.pickups.length > 0 && (
+
+    <section className="space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-4">
+
+      <div>
+
+        <h2 className="text-lg font-semibold text-blue-900">
+
+          Reserved for You ({data.pickups.length})
+
+        </h2>
+
+        <p className="mt-1 text-sm text-blue-700">
+
+          Equipment reserved by management
+          for your assigned jobs.
+
+        </p>
+
+      </div>
+
+      {data.pickups.map(p => (
+
+        <article
+          key={p.id}
+          className={panel}
+        >
+
+          {/* EQUIPMENT IDENTIFICATION */}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+
+            <div>
+
+              <p className="text-base font-semibold text-app-text">
+
+                {p.equipmentName}
+
+              </p>
+
+              <p className="mt-1 text-sm font-semibold text-brand-secondary">
+
+                {p.assetCode}
+
+              </p>
+
+            </div>
+
+            {p.ready ? (
+
+              <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
+
+                Ready for Pickup
+
+              </span>
+
+            ) : (
+
+              <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+
+                Review Required
+
+              </span>
+
+            )}
+
+          </div>
+
+          {/* ASSOCIATED JOB */}
+
+          <div className="rounded-lg bg-app-background p-3">
+
+            <p className="text-xs font-medium text-app-muted">
+
+              Assigned Job
+
+            </p>
+
+            <p className="mt-1 text-sm font-semibold text-app-text">
+
+              Job #{p.jobNumber}
+
+            </p>
+
+            <p className="mt-1 text-sm text-app-muted">
+
+              {p.serviceName}
+
+            </p>
+
+          </div>
+
+          {/* COLLECTION LOCATION */}
+
+          <div>
+
+            <p className="text-xs font-medium text-app-muted">
+
+              Pickup Location
+
+            </p>
+
+            <p className="mt-1 text-sm font-semibold text-app-text">
+
+              {p.locationName || 'Unassigned'}
+
+            </p>
+
+          </div>
+
+          {/* COLLECTION DATE */}
+
+          <div>
+
+            <p className="text-xs font-medium text-app-muted">
+
+              Needed By
+
+            </p>
+
+            <p className="mt-1 text-sm font-semibold text-app-text">
+
+              {new Date(p.neededAt).toLocaleString(
+
+                'en-US',
+
+                {
+
+                  timeZone:
+                    companyConfig.settings.timezone,
+
+                  month: 'short',
+
+                  day: 'numeric',
+
+                  year: 'numeric',
+
+                  hour: 'numeric',
+
+                  minute: '2-digit',
+
+                  timeZoneName: 'short'
+
+                }
+
+              )}
+
+            </p>
+
+          </div>
+
+          {/* COLLECTION PROGRESS */}
+
+          <div className="space-y-2">
+
+            <div className="flex items-center justify-between">
+
+              <p className="text-xs font-medium text-app-muted">
+
+                Request Collection Progress
+
+              </p>
+
+              <p className="text-xs font-semibold text-app-text">
+
+                {p.pickedUp} / {p.quantity}
+
+              </p>
+
+            </div>
+
+            <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+
+              <div
+                className="h-full rounded-full bg-green-600"
+                style={{
+                  width:
+                    (p.pickedUp / p.quantity * 100) + '%'
+                }}
+              />
+
+            </div>
+
+          </div>
+
+          {/* PICKUP ACTION */}
+
+          {p.ready ? (
+
+            <button
+              type="button"
+              className={primary + ' w-full'}
+              onClick={() =>
+                open('checkout', p.assetId)
+              }
+            >
+
+              Pick Up {p.assetCode}
+
+            </button>
+
+          ) : (
+
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+
+              <p className="text-sm text-amber-800">
+
+                Pickup unavailable.
+                Contact management.
+
+              </p>
+
+            </div>
+
+          )}
+
+        </article>
+
+      ))}
+
+    </section>
+
+  )}
+
+  {/* EQUIPMENT ACTIONS */}
 
               {!demo && (
 

@@ -36,6 +36,15 @@ type Tool = {
 
 type RequestItem = {
 
+  employeeMessage: string | null
+
+  messageAt: string | null
+
+  offListConfirmedAt: string | null
+
+
+  preferred: { id: string; code: string }[]
+
   id: string
 
   jobId: string | null
@@ -64,7 +73,94 @@ type RequestItem = {
 
 }
 
+
+
+type Unit = {
+
+  id: string
+
+  code: string
+
+  equipmentId: string
+
+  condition: string
+
+  location: string | null
+
+  mine: boolean
+
+  held: boolean
+
+  reserved: boolean
+
+  forMe: boolean
+
+  usable: boolean
+
+  crewJobs: string[]
+
+}
+
+function available(u: Unit) {
+
+  return (
+
+    u.usable &&
+
+    !u.held &&
+
+    !u.reserved
+
+  )
+
+}
+
+function unitStatus(
+  u: Unit,
+  jobId: string
+) {
+
+  if (u.mine) {
+
+    return 'With you'
+
+  }
+
+  if (u.held) {
+
+    return u.crewJobs.includes(jobId)
+
+      ? 'With your crew'
+
+      : 'Checked out'
+
+  }
+
+  if (u.reserved) {
+
+    return u.forMe
+
+      ? 'Reserved for you'
+
+      : 'Reserved'
+
+  }
+
+  if (!u.usable) {
+
+    return 'Unavailable'
+
+  }
+
+  return 'Available now'
+
+}
+
 type Data = {
+
+  inventory: Unit[]
+
+
 
   companyId: string
 
@@ -216,7 +312,7 @@ function validate(
 
     !value.employeeId ||
 
-    !Array.isArray(value.jobs) ||
+    !Array.isArray(value.inventory) || !Array.isArray(value.jobs) ||
 
     !Array.isArray(value.tools) ||
 
@@ -225,7 +321,7 @@ function validate(
   ) {
 
     throw new Error(
-      'Unable to read job requests. Check SQL 036.'
+      'Unable to read job requests. Check SQL 038.'
     )
 
   }
@@ -378,6 +474,7 @@ function Requests({
   const [jobId, setJob] =
     useState('')
 
+  const [picks, pick] = useState<string[]>([])
   const [toolId, setTool] =
     useState('')
 
@@ -433,7 +530,7 @@ function Requests({
 
         const result = await supabase.rpc(
 
-          'employee_equipment_requests',
+          'equipment_requests_040',
 
           {
 
@@ -714,7 +811,7 @@ function Requests({
 
     setJob(id)
 
-    setTool('')
+    setTool(''); pick([])
 
     setCheck(null)
 
@@ -804,7 +901,49 @@ function Requests({
 
     localTime(ms) === pickup
 
+  
+
+  const units = (
+
+    data?.inventory ?? []
+
+  ).filter(
+
+    u => u.equipmentId === toolId
+
+  )
+
+  const inStock =
+    units.filter(available).length
+
+  const eligible =
+    units.filter(
+
+      u => u.usable && !u.mine
+
+    )
+
+  const validPicks =
+
+    picks.length <= count &&
+
+    picks.every(
+
+      id => eligible.some(
+
+        u => u.id === id
+
+      )
+
+    )
+
   const ready =
+
+    validPicks &&
+
+    count <= units.length &&
+
+
 
     job &&
 
@@ -883,6 +1022,13 @@ function Requests({
 
             p_quantity: count,
 
+            p_off_list_confirmed:
+
+              kind === 'extra' && confirmed,
+
+
+            p_preferred_ids: picks,
+
             p_needed_at:
               new Date(ms).toISOString(),
 
@@ -893,7 +1039,7 @@ function Requests({
 
       const result = await supabase.rpc(
 
-        'employee_equipment_requests',
+        'equipment_requests_040',
 
         {
 
@@ -1126,6 +1272,16 @@ function Requests({
 
           </span>
 
+          {request.employeeMessage && (
+
+            <span className="ml-2 rounded-full bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-700">
+
+              Management reply
+
+            </span>
+
+          )}
+
           <span className="mt-2 block text-sm text-brand-secondary">
 
             {request.jobNumber != null
@@ -1163,6 +1319,66 @@ function Requests({
         )}
 
         {/* OPTIONAL NOTES */}
+
+        
+
+  {request.preferred.length > 0 && (
+
+    <div className="rounded-lg bg-blue-50 p-3 text-blue-900">
+
+      <p className="font-semibold">
+
+        Preferred Equipment
+
+      </p>
+
+      <p className="mt-1">
+
+        {request.preferred.map(
+
+          u => u.code
+
+        ).join(', ')}
+
+      </p>
+
+    </div>
+
+  )}
+
+  
+
+        {/* MANAGEMENT RESPONSE */}
+
+        {request.employeeMessage && (
+
+          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-900">
+
+            <strong>
+
+              Message from Management
+
+            </strong>
+
+            <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">
+
+              {request.employeeMessage}
+
+            </p>
+
+            {request.messageAt && (
+
+              <p className="mt-3 text-xs text-blue-700">
+
+                {date(request.messageAt)}
+
+              </p>
+
+            )}
+
+          </div>
+
+        )}
 
         {request.reason && (
 
@@ -1594,7 +1810,7 @@ function Requests({
 
                             setTool(
                               event.target.value
-                            )
+                            ); pick([])
 
                             confirm(false)
 
@@ -1635,7 +1851,7 @@ function Requests({
                                       value={item.id}
                                     >
 
-                                      {item.name}
+                                      {item.name} ({data.inventory.filter(u => u.equipmentId === item.id && available(u)).length} available / {data.inventory.filter(u => u.equipmentId === item.id).length} registered)
 
                                     </option>
 
@@ -1799,7 +2015,243 @@ function Requests({
 
                   </label>
 
-                  {/* COLLECTION TIME */}
+                  
+
+  {/* PHYSICAL EQUIPMENT INVENTORY */}
+
+  {tool && (
+
+    <section className="space-y-3 rounded-xl border border-app-border p-4">
+
+      <h4 className="text-base font-semibold">
+
+        {tool.name} Inventory
+
+      </h4>
+
+      {!units.length ? (
+
+        <p
+          className="rounded-lg bg-amber-50 p-3 text-amber-800"
+          role="alert"
+        >
+
+          No physical units registered.
+          Ask management to register this equipment.
+
+        </p>
+
+      ) : (
+
+        <>
+
+          <div className="rounded-lg bg-app-background p-3">
+
+            <p className="font-semibold text-app-text">
+
+              {inStock} available now / {units.length} registered
+
+            </p>
+
+          </div>
+
+          <p className={muted}>
+
+            Choose preferred units or leave them
+            unselected for any suitable tool.
+            A request does not reserve equipment.
+
+          </p>
+
+          {units.map(u => {
+
+            const checked =
+              picks.includes(u.id)
+
+            const disabled =
+
+              !checked && (
+
+                !u.usable ||
+
+                u.mine ||
+
+                picks.length >= count
+
+              )
+
+            return (
+
+              <label
+                key={u.id}
+                className="flex items-center gap-3 rounded-lg border border-app-border p-3"
+              >
+
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 shrink-0 accent-brand-primary"
+                  checked={checked}
+                  disabled={disabled}
+                  onChange={() =>
+
+                    pick(old =>
+
+                      old.includes(u.id)
+
+                        ? old.filter(
+                            id => id !== u.id
+                          )
+
+                        : [...old, u.id]
+
+                    )
+
+                  }
+                />
+
+                <span className="min-w-0 flex-1">
+
+                  <strong className="block break-words">
+
+                    {u.code}
+
+                  </strong>
+
+                  <span className="mt-1 block text-xs text-app-muted">
+
+                    {u.location || (
+
+                      u.held
+
+                        ? 'Employee custody'
+
+                        : 'Location unknown'
+
+                    )}
+
+                    {' / '}
+
+                    {u.condition}
+
+                  </span>
+
+                  <span
+                    className={
+
+                      available(u)
+
+                        ? 'mt-1 block font-medium text-green-700'
+
+                        : 'mt-1 block font-medium text-amber-800'
+
+                    }
+                  >
+
+                    {unitStatus(u, jobId)}
+
+                  </span>
+
+                </span>
+
+              </label>
+
+            )
+
+          })}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+
+            <span className="font-medium">
+
+              {picks.length
+
+                ? picks.length +
+
+                  ' preferred / ' +
+
+                  count +
+
+                  ' requested'
+
+                : 'Any suitable unit'}
+
+            </span>
+
+            {!!picks.length && (
+
+              <button
+                type="button"
+                className={button}
+                onClick={() => pick([])}
+              >
+
+                Clear preferences
+
+              </button>
+
+            )}
+
+          </div>
+
+          {!validPicks && (
+
+            <p
+              role="alert"
+              className="text-red-700"
+            >
+
+              Clear unavailable or excess preferences.
+
+            </p>
+
+          )}
+
+          {count > units.length ? (
+
+            <p
+              role="alert"
+              className="rounded-lg bg-red-50 p-3 text-red-700"
+            >
+
+              Quantity exceeds registered inventory.
+
+            </p>
+
+          ) : (
+
+            count > inStock ||
+
+            units.some(
+
+              u =>
+
+                picks.includes(u.id) &&
+
+                !available(u)
+
+            )
+
+          ) && (
+
+            <p className="rounded-lg bg-amber-50 p-3 text-amber-800">
+
+              This request depends on future
+              availability. Management must
+              confirm pickup.
+
+            </p>
+
+          )}
+
+        </>
+
+      )}
+
+    </section>
+
+  )}
+
+  {/* COLLECTION TIME */}
 
                   <label className="block font-medium">
 
