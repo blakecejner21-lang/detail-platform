@@ -1,31 +1,30 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
-  useState
+  useState,
+  type FormEvent
 } from 'react'
-
-import type { FormEvent } from 'react'
 
 import { supabase } from '../../lib/supabase'
 import { companyConfig } from '../../config/company'
 
-import EquipmentOverview
-  from '../../components/admin/EquipmentOverview'
-
-import PhysicalEquipmentPanel
-  from '../../components/admin/PhysicalEquipmentPanel'
-
-import EquipmentRequestsPanel
-  from '../../components/admin/EquipmentRequestsPanel'
+import Overview from '../../components/admin/EquipmentOverview'
+import Physical from '../../components/admin/PhysicalEquipmentPanel'
+import Requests from '../../components/admin/EquipmentRequestsPanel'
+import Costs from '../../components/admin/EquipmentCosts'
+import Materials from '../../components/admin/EquipmentMaterials'
 
 // ==========================================
 // EQUIPMENT MANAGEMENT
+// 49.8N
 // ==========================================
 
 const names = [
   'Overview',
   'Catalog',
   'Physical Equipment',
+  'Materials',
   'Assignments',
   'Requests',
   'Transfers',
@@ -42,18 +41,12 @@ type Props = {
   demo?: boolean
 }
 
-const physical = {
-  'Physical Equipment': 'physical',
-  Assignments: 'assignments',
-  'Equipment Box': 'locations'
-} as const
-
 // ==========================================
 // STYLING
 // ==========================================
 
-const card =
-  'space-y-3 rounded-xl border border-app-border bg-white p-4 text-sm'
+const box =
+  'min-w-0 rounded-xl border border-app-border bg-white p-4 text-sm space-y-3'
 
 const btn =
   'rounded-lg border border-app-border px-4 py-3 text-sm font-semibold disabled:opacity-50'
@@ -62,144 +55,58 @@ const primary =
   btn + ' bg-brand-primary text-white'
 
 const field =
-  'block w-full rounded-lg border border-app-border bg-white p-3 text-base'
+  'block w-full min-w-0 rounded-lg border border-app-border bg-white p-3 text-base'
 
 // ==========================================
-// FORMATTING
+// HELPERS
 // ==========================================
 
-const money = (n: number | null) =>
-  n == null
+const date = (s: string) =>
+  new Date(s).toLocaleString('en-US', {
+    timeZone: companyConfig.settings.timezone
+  })
+
+const money = (v: number | null) =>
+  v == null
     ? 'Unknown'
-    : n.toLocaleString('en-US', {
+    : v.toLocaleString('en-US', {
         style: 'currency',
         currency: 'USD'
       })
 
-const date = (d: string) =>
-  new Date(d).toLocaleString('en-US', {
-    timeZone: companyConfig.settings.timezone
-  })
-
-const message = (e: unknown) =>
+const msg = (e: unknown) =>
   e instanceof Error
     ? e.message
-    : 'Unable to load equipment.'
+    : 'Unable to load records.'
 
-// ==========================================
-// DATABASE FUNCTIONS
-// ==========================================
+const top = () => {
 
-const maintenance =
-  'equipment_maintenance_045'
+  const el =
+    document.getElementById('admin-content')
 
-const finance =
-  'equipment_finance_047'
+  if (el) el.scrollTop = 0
 
-const catalog =
-  'manage_equipment_catalog'
+  else window.scrollTo(0, 0)
 
-// ==========================================
-// CATALOG TYPES
-// ==========================================
-
-type Item = {
-  id: string
-  name: string
-  description: string | null
-  type: string
-  unit: string | null
-  isActive: boolean
-  updatedAt: string
-  requirementCount: number
 }
 
-// ==========================================
-// TRANSFER TYPES
-// ==========================================
+const catalog = 'manage_equipment_catalog'
 
-type Transfer = {
-  id: string
-  direction: string
-  status: string
-  equipmentName: string
-  assetCode: string
-  fromEmployeeName: string
-  fromEmployeeNumber: string
-  toEmployeeName: string
-  toEmployeeNumber: string
-  senderNote: string
-  recipientNote: string
-  createdAt: string
-  resolvedAt: string | null
-  movementId: string | null
-}
+const maintenance = 'equipment_maintenance_045'
 
-// ==========================================
-// MAINTENANCE TYPES
-// ==========================================
-
-type Ticket = {
-  id: string
-  assetId: string
-  assetCode: string
-  equipmentName: string
-  updatedAt: string
-  reporterName: string
-  reporterNumber: string
-  description: string
-  category: string
-  reportedAt: string
-  status: string
-  reserved: boolean
-  clearanceNote: string
-  clearedAt: string
-}
-
-// ==========================================
-// FINANCIAL TYPES
-// ==========================================
-
-type Asset = {
-  id: string
-  code: string
-  name: string
-  price: number | null
-  purchaseDate: string | null
-  version: string
-  spent: number
-  repairs: number
-  estimate: number | null
-  retired: string | null
-  reason: string | null
-  replacement: string | null
-
-  entries: {
-    id: string
-    date: string
-    amount: number
-    note: string
-    caseId: string
-  }[]
-}
-
-// ==========================================
-// MOVEMENT HISTORY TYPES
-// ==========================================
-
-type Move = {
-  id: string
-  asset_id: string
-  asset_code: string
-  tool: string
-  movement_type: string
-  origin: string
-  destination: string
-  reason: string
-  serial_number: string | null
-  performed_at: string
-  performed_by: string | null
-  transfer_id: string | null
+const labels: Record<string, string> = {
+  all: 'All',
+  active: 'Active',
+  inactive: 'Inactive',
+  open: 'Awaiting review',
+  in_repair: 'In repair',
+  retired: 'Retired',
+  cleared: 'Cleared',
+  pending: 'Pending',
+  accepted: 'Accepted',
+  declined: 'Declined',
+  cancelled: 'Cancelled',
+  invalidated: 'Invalidated'
 }
 
 const kinds: Record<string, string> = {
@@ -211,15 +118,8 @@ const kinds: Record<string, string> = {
   employee_transfer: 'Employee transfer'
 }
 
-const stages: Record<string, string> = {
-  open: 'Awaiting review',
-  in_repair: 'In repair',
-  cleared: 'Cleared',
-  retired: 'Retired'
-}
-
 // ==========================================
-// DATABASE REQUEST HELPER
+// DATABASE REQUESTS
 // ==========================================
 
 async function call(
@@ -227,35 +127,44 @@ async function call(
   fn: string,
   args: Record<string, unknown>
 ) {
+
   const { data, error } = await supabase.rpc(
+
     fn,
+
     {
       ...args,
       p_company_id: company
     }
+
   )
 
-  if (error) {
-    throw Error(error.message)
-  }
+  if (error) throw Error(error.message)
 
   if (!company || data?.companyId !== company) {
+
     throw Error('Company verification failed.')
+
   }
 
   return data
+
 }
 
-function list<T>(value: unknown): T[] {
-  if (!Array.isArray(value)) {
+function list<T>(v: unknown): T[] {
+
+  if (!Array.isArray(v)) {
+
     throw Error('Unexpected equipment response.')
+
   }
 
-  return value
+  return v
+
 }
 
 // ==========================================
-// MAIN EQUIPMENT PAGE
+// MAIN PAGE
 // ==========================================
 
 export default function EquipmentPage({
@@ -264,20 +173,21 @@ export default function EquipmentPage({
 }: Props) {
 
   if (!companyId && !demo) {
-    return (
-      <p role="alert">
-        No company selected.
-      </p>
-    )
+
+    return <p role="alert">No company selected.</p>
+
   }
 
   return (
+
     <Manager
       key={demo ? 'demo' : companyId}
       company={companyId ?? ''}
       demo={demo}
     />
+
   )
+
 }
 
 // ==========================================
@@ -296,46 +206,94 @@ function Manager({
     demo ? 'Catalog' : 'Overview'
   )
 
-  const [locked, lock] =
-    useState(false)
+  const [locked, lock] = useState(false)
+
+  useLayoutEffect(top, [tab, locked])
 
   const tabs = names.map(name => ({
+
     name,
+
     available: !demo || name === 'Catalog'
+
   }))
 
+  const shared = {
+    companyId: company,
+    demo,
+    onEditorChange: lock
+  }
+
   return (
-    <div className="space-y-5 text-app-text">
 
-      {/* PAGE HEADER */}
+    <div className="min-w-0 space-y-5 text-app-text [overflow-wrap:anywhere]">
 
-      <h1 className="text-3xl font-bold">
+      <h1 className="text-2xl font-bold sm:text-3xl">
+
         Equipment Management
+
       </h1>
 
-      {/* NAVIGATION */}
+      {/* MOBILE NAVIGATION */}
+
+      <label className="block sm:hidden">
+
+        Equipment section
+
+        <select
+          className={field}
+          disabled={locked}
+          value={tab}
+          onChange={e =>
+            go(e.target.value as Tab)
+          }
+        >
+
+          {tabs.map(t => (
+
+            <option
+              key={t.name}
+              disabled={!t.available}
+            >
+
+              {t.name}
+
+            </option>
+
+          ))}
+
+        </select>
+
+      </label>
+
+      {/* DESKTOP NAVIGATION */}
 
       <nav
         aria-label="Equipment sections"
-        className="flex flex-wrap gap-2"
+        className="hidden flex-wrap gap-2 sm:flex"
       >
 
         {tabs.map(t => (
 
           <button
-            type="button"
             key={t.name}
-            disabled={locked || !t.available}
+
+            disabled={
+              locked || !t.available
+            }
+
             aria-current={
               tab === t.name
                 ? 'page'
                 : undefined
             }
+
             className={
               tab === t.name
                 ? primary
                 : btn
             }
+
             onClick={() => go(t.name)}
           >
 
@@ -347,39 +305,55 @@ function Manager({
 
       </nav>
 
-      {/* OVERVIEW DASHBOARD */}
+      {/* EQUIPMENT SECTIONS */}
 
       {tab === 'Overview' ? (
 
-        <EquipmentOverview
+        <Overview
           companyId={company}
           demo={demo}
           tabs={tabs}
           onNavigate={go}
         />
 
+      ) : tab === 'Materials' ? (
+
+        <Materials
+          company={company}
+          lock={lock}
+        />
+
       ) : tab === 'Requests' ? (
 
-        <EquipmentRequestsPanel
-          companyId={company}
-          demo={demo}
-          onEditorChange={lock}
-        />
+        <Requests {...shared} />
 
       ) : (
 
         tab === 'Physical Equipment' ||
+
         tab === 'Assignments' ||
+
         tab === 'Equipment Box'
 
       ) ? (
 
-        <PhysicalEquipmentPanel
+        <Physical
           key={tab}
-          companyId={company}
-          demo={demo}
-          view={physical[tab]}
-          onEditorChange={lock}
+          {...shared}
+
+          view={
+
+            tab === 'Assignments'
+
+              ? 'assignments'
+
+              : tab === 'Equipment Box'
+
+                ? 'locations'
+
+                : 'physical'
+
+          }
         />
 
       ) : tab === 'History' ? (
@@ -391,20 +365,69 @@ function Manager({
         <Records
           key={tab}
           company={company}
-          demo={demo}
           tab={tab}
+          demo={demo}
           lock={lock}
         />
 
       )}
 
     </div>
+
   )
+
 }
 
 // ==========================================
-// EQUIPMENT DATA
+// RECORD TYPES
 // ==========================================
+
+type Item = {
+  id: string
+  name: string
+  description: string | null
+  type: string
+  unit: string | null
+  isActive: boolean
+  updatedAt: string
+  requirementCount: number
+}
+
+type Transfer = {
+  id: string
+  direction: string
+  status: string
+  equipmentName: string
+  assetCode: string
+  fromEmployeeName: string
+  fromEmployeeNumber: string
+  toEmployeeName: string
+  toEmployeeNumber: string
+  senderNote: string | null
+  recipientNote: string | null
+  createdAt: string
+  resolvedAt: string | null
+  movementId: string | null
+}
+
+type Ticket = {
+  id: string
+  assetId: string
+  assetCode: string
+  equipmentName: string
+  updatedAt: string
+  reporterName: string | null
+  reporterNumber: string | null
+  description: string
+  category: string
+  reportedAt: string
+  status: string
+  reserved: boolean
+  clearanceNote: string | null
+  clearedAt: string | null
+}
+
+type Asset = Parameters<typeof Costs>[0]['item']
 
 type Data = {
   items: Item[]
@@ -415,7 +438,7 @@ type Data = {
 }
 
 // ==========================================
-// LOAD EQUIPMENT RECORDS
+// LOAD RECORDS
 // ==========================================
 
 async function read(
@@ -424,7 +447,7 @@ async function read(
   demo: boolean
 ) {
 
-  const out: Data = {
+  const d: Data = {
     items: [],
     counts: {},
     transfers: [],
@@ -432,117 +455,131 @@ async function read(
     assets: []
   }
 
-  // Demonstration catalog.
+  const get = (
+    fn: string,
+    p_action = 'read'
+  ) => call(company, fn, { p_action })
 
   if (demo) {
 
-    out.items = [
+    d.items = [
+
       'Blue Brush',
       'Buffer',
       'Cleaning Pads'
+
     ].map((name, i) => ({
-      name,
+
       id: String(i),
+
+      name,
+
       description: 'Demo',
-      type: i === 2 ? 'consumable' : 'tool',
+
+      type: i === 2
+        ? 'consumable'
+        : 'tool',
+
       unit: 'each',
+
       updatedAt: '',
+
       requirementCount: 0,
+
       isActive: true
+
     }))
 
   } else if (tab === 'Catalog') {
 
-    // Physical equipment and catalog.
+    const [c, r] = await Promise.all([
 
-    const [c, a] = await Promise.all(
+      get(catalog),
 
-      [
-        catalog,
-        'manage_equipment_assets'
-      ].map(fn =>
-        call(company, fn, {
-          p_action: 'read'
-        })
-      )
+      get('manage_equipment_assets')
 
-    )
+    ])
 
-    out.items = list<Item>(c.items)
+    d.items = list(c.items)
 
     for (
+
       const x of list<{
         equipmentId: string
-      }>(a.assets)
+      }>(r.assets)
+
     ) {
 
-      out.counts[x.equipmentId] =
-        (out.counts[x.equipmentId] ?? 0) + 1
+      d.counts[x.equipmentId] =
+
+        (d.counts[x.equipmentId] ?? 0) + 1
 
     }
 
   } else if (tab === 'Transfers') {
 
-    // Employee transfers.
+    d.transfers = list(
 
-    const r = await call(
-      company,
-      'employee_equipment_transfers_043',
-      {
-        p_action: 'admin_read'
-      }
+      (
+
+        await get(
+
+          'employee_equipment_transfers_043',
+
+          'admin_read'
+
+        )
+
+      ).transfers
+
     )
 
-    out.transfers =
-      list<Transfer>(r.transfers)
-
     if (
-      out.transfers.some(
-        t => t.direction !== 'management'
+
+      d.transfers.some(
+
+        x => x.direction !== 'management'
+
       )
+
     ) {
-      throw Error('Admin access required.')
+
+      throw Error('Administrator required.')
+
     }
 
   } else {
 
-    // Maintenance records.
-
-    const m = await call(
-      company,
-      maintenance,
-      {
-        p_action: 'read'
-      }
-    )
+    const m = await get(maintenance)
 
     if (m.role !== 'admin') {
-      throw Error('Admin access required.')
+
+      throw Error('Administrator required.')
+
     }
 
-    out.cases = list<Ticket>(m.cases)
-
-    // Financial records.
+    d.cases = list(m.cases)
 
     if (tab === 'Costs') {
 
-      out.assets = list<Asset>(
+      d.assets = list(
+
         (
-          await call(
-            company,
-            finance,
-            {
-              p_action: 'read'
-            }
+
+          await get(
+            'equipment_finance_047'
           )
+
         ).assets
+
       )
 
     }
 
   }
 
-  return out
+  return d
+
 }
 
 // ==========================================
@@ -561,29 +598,33 @@ function Records({
   lock: (v: boolean) => void
 }) {
 
-  const [data, set] =
+  const [d, set] =
     useState<Data | null>(null)
 
-  const [query, search] =
-    useState('')
+  const [id, select] = useState('')
 
-  const [status, filter] = useState(
-    tab === 'Catalog' || tab === 'Maintenance'
-      ? 'active'
-      : 'all'
-  )
+  const [q, search] = useState('')
 
   const [type, kind] = useState('all')
 
-  const [id, select] = useState('')
+  const [status, filter] = useState(
+
+    tab === 'Catalog' ||
+    tab === 'Maintenance'
+
+      ? 'active'
+
+      : 'all'
+
+  )
 
   const [error, fail] = useState('')
 
   const [notice, tell] = useState('')
 
-  const [rev, reload] = useState(0)
+  const [busy, wait] = useState(false)
 
-  const [busy, save] = useState(false)
+  const [rev, reload] = useState(0)
 
   const [limit, show] = useState(20)
 
@@ -598,6 +639,7 @@ function Records({
     if (id) return
 
     let live = true
+
     let loading = false
 
     async function load() {
@@ -608,22 +650,26 @@ function Records({
 
       try {
 
-        const result = await read(
+        const r = await read(
           company,
           tab,
           demo
         )
 
         if (live) {
-          set(result)
+
+          set(r)
           fail('')
+
         }
 
       } catch (e) {
 
         if (live) {
+
           set(null)
-          fail(message(e))
+          fail(msg(e))
+
         }
 
       } finally {
@@ -650,7 +696,7 @@ function Records({
 
       live = false
 
-      window.clearInterval(timer)
+      clearInterval(timer)
 
       window.removeEventListener(
         'focus',
@@ -667,75 +713,79 @@ function Records({
   }, [company, tab, demo, id, rev])
 
   // ========================================
-  // OPEN AND CLOSE EDITORS
+  // EDITOR CONTROLS
   // ========================================
 
-  function open(key: string) {
+  function open(k: string) {
 
-    lock(!!key)
+    lock(!!k)
 
-    select(key)
+    select(k)
 
     fail('')
 
     tell('')
 
-    window.scrollTo({
-      top: 0,
-      behavior: 'smooth'
-    })
+    top()
 
   }
-
-  // ========================================
-  // SAVE DATABASE CHANGES
-  // ========================================
 
   async function submit(
     e: FormEvent<HTMLFormElement>,
     fn: string,
     action: string,
     args: Record<string, unknown>,
-    confirmText = ''
+    text = ''
   ) {
 
     e.preventDefault()
 
     if (
+
       guard.current ||
+
       demo ||
-      (
-        confirmText &&
-        !window.confirm(confirmText)
-      )
+
+      (text && !window.confirm(text))
+
     ) return
 
     guard.current = true
 
-    save(true)
+    wait(true)
 
     fail('')
 
     try {
 
       const r = await call(
+
         company,
+
         fn,
+
         {
           ...args,
           p_action: action
         }
+
       )
 
       if (
+
         fn === catalog
+
           ? !Array.isArray(r.items)
+
           : r.savedId !== id ||
             r.action !== action
+
       ) {
+
         throw Error(
           'Refresh to verify the change.'
         )
+
       }
 
       set(null)
@@ -752,39 +802,31 @@ function Records({
 
     } catch (err) {
 
-      fail(message(err))
+      fail(msg(err))
 
     } finally {
 
-      guard.current = false
+      wait(false)
 
-      save(false)
+      guard.current = false
 
     }
 
   }
 
   // ========================================
-  // SEARCH AND FILTERING
+  // FILTERING
   // ========================================
 
-  const d = data
-
   const match = (...values: unknown[]) =>
+
     values
       .join(' ')
       .toLowerCase()
-      .includes(query.trim().toLowerCase())
+      .includes(q.trim().toLowerCase())
 
   const item =
     d?.items.find(x => x.id === id)
-
-  const protectedItem =
-    !!item &&
-    (
-      item.requirementCount > 0 ||
-      (d?.counts[item.id] ?? 0) > 0
-    )
 
   const t =
     d?.cases.find(x => x.id === id)
@@ -792,108 +834,171 @@ function Records({
   const asset =
     d?.assets.find(x => x.id === id)
 
-  const transfers = d?.transfers.filter(
-    x =>
-      (
-        status === 'all' ||
-        x.status === status
-      ) &&
-      match(
-        x.equipmentName,
-        x.assetCode,
-        x.fromEmployeeName,
-        '#' + x.fromEmployeeNumber,
-        x.toEmployeeName,
-        '#' + x.toEmployeeNumber,
-        x.id,
-        x.movementId
-      )
-  ) ?? []
+  const fixed =
+
+    !!item && (
+
+      item.requirementCount > 0 ||
+
+      (d?.counts[item.id] ?? 0) > 0
+
+    )
 
   const options =
+
     tab === 'Catalog'
+
       ? ['active', 'inactive']
-      : tab === 'Maintenance'
-        ? ['active', ...Object.keys(stages)]
-        : tab === 'Transfers'
+
+      : tab === 'Costs'
+
+        ? ['active', 'retired']
+
+        : tab === 'Maintenance'
+
           ? [
+              'active',
+              'open',
+              'in_repair',
+              'cleared',
+              'retired'
+            ]
+
+          : [
               'pending',
               'accepted',
               'declined',
               'cancelled',
               'invalidated'
             ]
-          : ['active', 'retired']
+
+  const ok = (
+    s: string,
+    k = status
+  ) =>
+
+    k === 'all' ||
+
+    s === k ||
+
+    (
+
+      k === 'active' &&
+
+      ['open', 'in_repair'].includes(s)
+
+    )
 
   const items = d?.items.filter(
+
     x =>
-      match(x.name, x.description, x.unit) &&
-      (
-        type === 'all' ||
-        x.type === type
-      ) &&
-      (
-        status === 'all' ||
-        x.isActive === (status === 'active')
+
+      ok(x.isActive ? 'active' : 'inactive') &&
+
+      (type === 'all' || x.type === type) &&
+
+      match(x.name, x.description, x.unit)
+
+  ) ?? []
+
+  const transfers = d?.transfers.filter(
+
+    x =>
+
+      ok(x.status) &&
+
+      match(
+
+        x.equipmentName,
+
+        x.assetCode,
+
+        x.fromEmployeeName,
+
+        '#' + x.fromEmployeeNumber,
+
+        x.toEmployeeName,
+
+        '#' + x.toEmployeeNumber,
+
+        x.id,
+
+        x.movementId
+
       )
+
   ) ?? []
 
   const cases = d?.cases.filter(
+
     x =>
+
+      ok(x.status) &&
+
       match(
+
         x.equipmentName,
+
         x.assetCode,
+
         x.reporterName,
+
         '#' + x.reporterNumber,
+
         x.category,
+
         x.description
-      ) &&
-      (
-        status === 'all' ||
-        status === x.status ||
-        (
-          status === 'active' &&
-          ['open', 'in_repair'].includes(x.status)
-        )
+
       )
+
   ) ?? []
 
   const assets = d?.assets.filter(
-    x =>
-      match(
-        x.name,
-        x.code,
-        x.retired ? 'retired' : ''
-      ) &&
-      (
-        status === 'all' ||
-        !!x.retired === (status === 'retired')
-      )
-  ) ?? []
 
-  // ========================================
-  // RECORDS INTERFACE
-  // ========================================
+    x =>
+
+      ok(x.retired ? 'retired' : 'active') &&
+
+      match(
+
+        x.name,
+
+        x.code,
+
+        x.retired ? 'retired' : '',
+
+        x.overrideReason
+
+      )
+
+  ) ?? []
 
   return (
 
     <section className="space-y-4">
 
-      <div className={card}>
+      {/* SECTION HEADER */}
 
-        <div className="flex flex-wrap items-center gap-3">
+      <div className={box}>
+
+        <div className="flex flex-wrap items-center gap-2">
 
           <h2 className="mr-auto text-xl font-bold">
+
             {tab}
+
           </h2>
 
-          {!id && tab === 'Catalog' && !demo && d && (
+          {d && !demo && !id &&
+            tab === 'Catalog' && (
 
             <button
               className={primary}
               onClick={() => open('new')}
             >
+
               Add equipment
+
             </button>
 
           )}
@@ -901,81 +1006,75 @@ function Records({
           <button
             className={btn}
             disabled={busy}
+
             onClick={() =>
+
               id
                 ? open('')
                 : reload(n => n + 1)
+
             }
           >
 
-            {id
-              ? 'Back without saving'
-              : 'Refresh'}
+            {id ? 'Back without saving' : 'Refresh'}
 
           </button>
 
         </div>
 
         {error && (
-          <p
-            role="alert"
-            className="text-red-700"
-          >
+
+          <p role="alert" className="text-red-700">
+
             {error}
+
           </p>
+
         )}
 
-        {notice && (
-          <p role="status">
-            {notice}
-          </p>
-        )}
+        {notice && <p role="status">{notice}</p>}
 
-        {!d && !error && (
-          <p>Loading...</p>
-        )}
+        {!d && !error && <p>Loading...</p>}
 
         {d && !id && (
 
           <>
-
-            {/* CATALOG STATISTICS */}
 
             {tab === 'Catalog' && (
 
               <p>
 
                 {d.items.filter(x => x.isActive).length}
-                {' '}active items ·
 
-                {' '}
+                {' '}active items ·{' '}
 
                 {Object.values(d.counts).reduce(
-                  (n, x) => n + x,
+                  (a, b) => a + b,
                   0
                 )}
 
-                {' '}registered tools
+                {' '}registered tools.
+
+                {' '}Use Materials for supply
+                purchases and job usage.
 
               </p>
 
             )}
 
-            {/* FINANCIAL STATISTICS */}
-
             {tab === 'Costs' && (
 
               <p>
 
-                Recorded spending
-
-                {' '}
+                Tool spending{' '}
 
                 {money(
+
                   d.assets.reduce(
-                    (n, x) => n + x.spent,
+                    (v, x) => v + x.spent,
                     0
                   )
+
                 )}
 
                 {' · '}
@@ -994,58 +1093,55 @@ function Records({
 
             <div className="flex flex-wrap gap-2">
 
-              {['all', ...options].map(k => {
+              {['all', ...options].map(k => (
 
-                const count =
-                  tab === 'Transfers'
+                <button
+                  key={k}
 
-                    ? d.transfers.filter(
-                        x =>
-                          k === 'all' ||
-                          x.status === k
-                      ).length
+                  className={
+                    status === k ? primary : btn
+                  }
 
-                    : tab === 'Maintenance'
+                  onClick={() => {
 
-                      ? d.cases.filter(
-                          x =>
-                            k === 'all' ||
-                            x.status === k ||
-                            (
-                              k === 'active' &&
-                              ['open', 'in_repair']
-                                .includes(x.status)
-                            )
+                    filter(k)
+
+                    show(20)
+
+                  }}
+                >
+
+                  {labels[k] ?? k}
+
+                  {
+
+                    tab === 'Transfers'
+
+                      ? ' · ' +
+
+                        d.transfers.filter(
+
+                          x => ok(x.status, k)
+
                         ).length
 
-                      : null
+                      : tab === 'Maintenance'
 
-                return (
+                        ? ' · ' +
 
-                  <button
-                    key={k}
-                    className={
-                      status === k
-                        ? primary
-                        : btn
-                    }
-                    onClick={() => {
-                      filter(k)
-                      show(20)
-                    }}
-                  >
+                          d.cases.filter(
 
-                    {stages[k] ?? k}
+                            x => ok(x.status, k)
 
-                    {count != null
-                      ? ' · ' + count
-                      : ''}
+                          ).length
 
-                  </button>
+                        : ''
 
-                )
+                  }
 
-              })}
+                </button>
+
+              ))}
 
             </div>
 
@@ -1055,29 +1151,32 @@ function Records({
               className={field}
               type="search"
               placeholder={'Search ' + tab}
-              value={query}
+              value={q}
+
               onChange={e => {
+
                 search(e.target.value)
+
                 show(20)
+
               }}
             />
 
             {tab === 'Catalog' && (
 
               <select
-                aria-label="Item type"
                 className={field}
+                aria-label="Item type"
                 value={type}
-                onChange={e => kind(e.target.value)}
+
+                onChange={e =>
+                  kind(e.target.value)
+                }
               >
 
-                <option value="all">
-                  All types
-                </option>
+                <option value="all">All types</option>
 
-                <option value="tool">
-                  Tools
-                </option>
+                <option value="tool">Tools</option>
 
                 <option value="consumable">
                   Consumables
@@ -1087,13 +1186,23 @@ function Records({
 
             )}
 
-            {!(items.length +
+            {!(
+
+              items.length +
+
               transfers.length +
+
               (
+
                 tab === 'Costs'
+
                   ? assets.length
+
                   : cases.length
-              )) && (
+
+              )
+
+            ) && (
 
               <p>No matching records.</p>
 
@@ -1105,80 +1214,81 @@ function Records({
 
       </div>
 
-      {/* ==================================== */}
-      {/* CATALOG LIST                         */}
-      {/* ==================================== */}
+      {/* ==================================
+          CATALOG LIST
+      ================================== */}
 
-      {d && !id && tab === 'Catalog' &&
+      {d && !id && items.map(x => (
 
-        items.map(x => (
+        <article className={box} key={x.id}>
 
-          <article
-            key={x.id}
-            className={card}
-          >
+          <strong>
 
-            <strong>
+            {x.name}
 
-              {x.name}
+            {' · '}
 
-              {' · '}
+            {x.isActive ? 'Active' : 'Inactive'}
 
-              {x.isActive ? 'Active' : 'Inactive'}
+          </strong>
 
-            </strong>
+          <p>{x.description}</p>
 
-            <p>{x.description}</p>
+          <p>
 
-            <p>
+            {x.type} · {x.unit}
 
-              {x.type} · {x.unit}
+            {' · '}
 
-              {' · '}
+            {x.requirementCount} requirements
 
-              {x.requirementCount} requirements
+            {' · '}
 
-              {' · '}
+            {d.counts[x.id] ?? 0} registered
 
-              {d.counts[x.id] ?? 0} registered
+          </p>
 
-            </p>
+          {!demo && (
 
-            {!demo && (
+            <button
+              className={btn}
+              onClick={() => open(x.id)}
+            >
 
-              <button
-                className={btn}
-                onClick={() => open(x.id)}
-              >
-                Edit
-              </button>
+              Edit
 
-            )}
+            </button>
 
-          </article>
+          )}
 
-        ))
+        </article>
 
-      }
+      ))}
 
-      {/* ==================================== */}
-      {/* CATALOG EDITOR                       */}
-      {/* ==================================== */}
+      {/* ==================================
+          CATALOG EDITOR
+      ================================== */}
 
       {id && tab === 'Catalog' && (
 
         <form
-          className={card}
+          className={box}
+
           onSubmit={e => {
 
-            const f = new FormData(e.currentTarget)
+            e.preventDefault()
 
-            const name =
-              String(f.get('name') ?? '').trim()
+            const f = new FormData(
+              e.currentTarget
+            )
 
-            if (!name) {
+            const get = (k: string) =>
 
-              e.preventDefault()
+              String(
+                f.get(k) ?? ''
+              ).trim() || null
+
+            if (!get('name')) {
 
               fail('Enter a name.')
 
@@ -1187,101 +1297,111 @@ function Records({
             }
 
             void submit(
+
               e,
+
               catalog,
+
               'save',
+
               {
+
                 p_equipment_id:
                   item?.id ?? null,
 
                 p_expected_updated_at:
                   item?.updatedAt ?? null,
 
-                p_name:
-                  name,
+                p_name: get('name'),
 
                 p_description:
-                  String(
-                    f.get('description') ?? ''
-                  ).trim() || null,
+                  get('description'),
 
                 p_default_unit:
-                  String(
-                    f.get('unit') ?? ''
-                  ).trim() || null,
+                  get('unit'),
 
                 p_item_type:
-                  protectedItem
+
+                  fixed
                     ? item?.type
-                    : f.get('type'),
+                    : get('type'),
 
                 p_is_active:
-                  protectedItem && item?.isActive
+
+                  fixed && item?.isActive
                     ? true
                     : f.has('active')
+
               }
+
             )
 
           }}
         >
 
           <fieldset
+            className="min-w-0 space-y-3"
             disabled={busy}
-            className="space-y-3"
           >
 
-            <label>
+            <label className="block">
+
               Name
 
               <input
-                name="name"
                 className={field}
-                required
+                name="name"
                 defaultValue={item?.name}
+                required
               />
+
             </label>
 
-            <label>
+            <label className="block">
+
               Description
 
               <textarea
-                name="description"
                 className={field}
+                name="description"
                 defaultValue={
                   item?.description ?? ''
                 }
               />
+
             </label>
 
-            <label>
+            <label className="block">
+
               Type
 
               <select
-                name="type"
                 className={field}
-                disabled={protectedItem}
+                name="type"
                 defaultValue={item?.type}
+                disabled={fixed}
               >
 
-                <option value="tool">
-                  Tool
-                </option>
+                <option value="tool">Tool</option>
 
                 <option value="consumable">
                   Consumable
                 </option>
 
               </select>
+
             </label>
 
-            <label>
+            <label className="block">
+
               Default unit
 
               <input
-                name="unit"
                 className={field}
+                name="unit"
                 defaultValue={item?.unit ?? ''}
               />
+
             </label>
 
             <label className="block">
@@ -1293,7 +1413,7 @@ function Records({
                   item?.isActive ?? true
                 }
                 disabled={
-                  protectedItem && item?.isActive
+                  fixed && item?.isActive
                 }
               />
 
@@ -1301,16 +1421,21 @@ function Records({
 
             </label>
 
-            {protectedItem && (
+            {fixed && (
 
               <p>
-                Linked equipment has restricted editing.
+
+                Linked equipment has restricted
+                editing.
+
               </p>
 
             )}
 
             <button className={primary}>
+
               Save equipment
+
             </button>
 
           </fieldset>
@@ -1319,16 +1444,13 @@ function Records({
 
       )}
 
-      {/* ==================================== */}
-      {/* EMPLOYEE TRANSFERS                   */}
-      {/* ==================================== */}
+      {/* ==================================
+          EMPLOYEE TRANSFERS
+      ================================== */}
 
       {transfers.slice(0, limit).map(x => (
 
-        <article
-          className={card}
-          key={x.id}
-        >
+        <article key={x.id} className={box}>
 
           <strong>
 
@@ -1336,7 +1458,7 @@ function Records({
 
             {' · '}
 
-            {x.status}
+            {labels[x.status] ?? x.status}
 
           </strong>
 
@@ -1351,19 +1473,28 @@ function Records({
           </p>
 
           {x.senderNote && (
-            <p>Sender: {x.senderNote}</p>
+
+            <p>Sender · {x.senderNote}</p>
+
           )}
 
           {x.recipientNote && (
-            <p>Recipient: {x.recipientNote}</p>
+
+            <p>Recipient · {x.recipientNote}</p>
+
           )}
 
           <p>
 
             Sent {date(x.createdAt)}
 
-            {x.resolvedAt &&
-              ' · Resolved ' + date(x.resolvedAt)}
+            {
+
+              x.resolvedAt &&
+
+              ' · Resolved ' + date(x.resolvedAt)
+
+            }
 
           </p>
 
@@ -1385,310 +1516,309 @@ function Records({
           className={btn}
           onClick={() => show(n => n + 20)}
         >
+
           Show more
+
         </button>
 
       )}
 
-      {/* ==================================== */}
-      {/* MAINTENANCE QUEUE                    */}
-      {/* ==================================== */}
+      {/* ==================================
+          MAINTENANCE
+      ================================== */}
 
-      {tab === 'Maintenance' && !id &&
+      {tab === 'Maintenance' &&
 
-        cases.map(x => (
+        (id ? (t ? [t] : []) : cases)
 
-          <article
-            key={x.id}
-            className={card}
-          >
+          .map(x => (
 
-            <strong>
+            <article key={x.id} className={box}>
 
-              {x.equipmentName} · {x.assetCode}
+              <strong>
 
-              {' · '}
+                {x.equipmentName} · {x.assetCode}
 
-              {stages[x.status]}
+                {' · '}
 
-            </strong>
+                {labels[x.status]}
 
-            <p>
+              </strong>
 
-              {x.reporterName ?? 'Inventory'}
+              <p>
 
-              {' '}
+                {x.reporterName ?? 'Inventory'}
 
-              {x.reporterNumber}
+                {' '}
 
-              {' · '}
+                {x.reporterNumber}
 
-              {date(x.reportedAt)}
+                {' · '}
 
-            </p>
+                {date(x.reportedAt)}
 
-            <p>
-              {x.category} · {x.description}
-            </p>
-
-            {x.reserved && (
-
-              <p className="text-amber-800">
-                Active reservation
               </p>
 
-            )}
+              <p>
 
-            <button
-              className={btn}
-              onClick={() => open(x.id)}
-            >
-              Review case
-            </button>
+                {x.category} · {x.description}
 
-          </article>
+              </p>
 
-        ))
+              {x.reserved && (
+
+                <p className="text-amber-800">
+
+                  Review the active reservation
+                  in Requests.
+
+                </p>
+
+              )}
+
+              {!id ? (
+
+                <button
+                  className={btn}
+                  onClick={() => open(x.id)}
+                >
+
+                  Review case
+
+                </button>
+
+              ) : (
+
+                <>
+
+                  <Photos folder={company + '/' + id} />
+
+                  {x.status === 'retired' ? (
+
+                    <p>
+
+                      See Costs for retirement details.
+
+                    </p>
+
+                  ) : x.status === 'cleared' ? (
+
+                    <p>
+
+                      {x.clearedAt &&
+                        date(x.clearedAt)}
+
+                      {' · '}
+
+                      {x.clearanceNote}
+
+                    </p>
+
+                  ) : (
+
+                    <>
+
+                      {x.status === 'open' && (
+
+                        <form
+
+                          onSubmit={e =>
+
+                            void submit(
+
+                              e,
+
+                              maintenance,
+
+                              'start_repair',
+
+                              {
+                                p_case_id: id,
+
+                                p_expected_updated_at:
+                                  x.updatedAt
+                              }
+
+                            )
+
+                          }
+                        >
+
+                          <button
+                            disabled={busy}
+                            className={btn}
+                          >
+
+                            Start repair
+
+                          </button>
+
+                        </form>
+
+                      )}
+
+                      <form
+
+                        onSubmit={e => {
+
+                          const f = new FormData(
+                            e.currentTarget
+                          )
+
+                          void submit(
+
+                            e,
+
+                            maintenance,
+
+                            'clear',
+
+                            {
+                              p_case_id: id,
+
+                              p_expected_updated_at:
+                                x.updatedAt,
+
+                              p_condition:
+                                f.get('condition'),
+
+                              p_description:
+                                f.get('note')
+                            },
+
+                            'Return ' +
+                            x.assetCode +
+                            ' to service?'
+
+                          )
+
+                        }}
+                      >
+
+                        <fieldset
+                          className="min-w-0 space-y-3"
+                          disabled={busy}
+                        >
+
+                          <select
+                            name="condition"
+                            className={field}
+                            required
+                          >
+
+                            <option value="">
+                              Inspected condition
+                            </option>
+
+                            <option value="good">
+                              Good
+                            </option>
+
+                            <option value="fair">
+                              Fair
+                            </option>
+
+                          </select>
+
+                          <textarea
+                            name="note"
+                            className={field}
+                            placeholder="Inspection and repair notes"
+                            maxLength={2000}
+                            required
+                          />
+
+                          <label className="block">
+
+                            <input
+                              type="checkbox"
+                              required
+                            />
+
+                            {' '}I confirm this tool
+                            was inspected and is safe
+                            to use.
+
+                          </label>
+
+                          <button className={primary}>
+
+                            Approve return to service
+
+                          </button>
+
+                        </fieldset>
+
+                      </form>
+
+                    </>
+
+                  )}
+
+                </>
+
+              )}
+
+            </article>
+
+          ))
 
       }
 
-      {/* ==================================== */}
-      {/* MAINTENANCE REVIEW                   */}
-      {/* ==================================== */}
+      {/* ==================================
+          PHYSICAL EQUIPMENT COSTS
+      ================================== */}
 
-      {t && tab === 'Maintenance' && (
+      {!id && assets.map(x => (
 
-        <article className={card}>
+        <article className={box} key={x.id}>
 
           <strong>
 
-            {t.equipmentName} · {t.assetCode}
+            {x.name} · {x.code}
 
-            {' · '}
-
-            {stages[t.status]}
+            {x.retired && ' · Retired'}
 
           </strong>
 
           <p>
 
-            {t.reporterName} {t.reporterNumber}
+            Purchase {money(x.price)}
 
-            {' · '}
+            {' · Repairs '}
 
-            {date(t.reportedAt)}
+            {money(x.repairs)}
+
+            {' · Total '}
+
+            {money(x.spent)}
 
           </p>
 
           <p>
-            {t.category} · {t.description}
+
+            Replacement estimate {money(x.estimate)}
+
           </p>
 
-          {t.reserved && (
+          {x.overrideReason && (
 
-            <p>
-              Review the active reservation in Requests.
-            </p>
+            <p>Management replacement override</p>
 
           )}
 
-          <Photos folder={company + '/' + t.id} />
+          <button
+            className={btn}
+            onClick={() => open(x.id)}
+          >
 
-          {t.status === 'retired' ? (
+            Manage costs
 
-            <p>
-              See Costs for retirement details.
-            </p>
-
-          ) : t.status === 'cleared' ? (
-
-            <p>
-
-              {date(t.clearedAt)}
-
-              {' · '}
-
-              {t.clearanceNote}
-
-            </p>
-
-          ) : (
-
-            <>
-
-              {t.status === 'open' && (
-
-                <form
-                  onSubmit={e =>
-                    void submit(
-                      e,
-                      maintenance,
-                      'start_repair',
-                      {
-                        p_case_id: id,
-
-                        p_expected_updated_at:
-                          t.updatedAt
-                      }
-                    )
-                  }
-                >
-
-                  <button
-                    disabled={busy}
-                    className={btn}
-                  >
-                    Start repair
-                  </button>
-
-                </form>
-
-              )}
-
-              <form
-                onSubmit={e => {
-
-                  const f =
-                    new FormData(e.currentTarget)
-
-                  void submit(
-                    e,
-                    maintenance,
-                    'clear',
-                    {
-                      p_case_id: id,
-
-                      p_expected_updated_at:
-                        t.updatedAt,
-
-                      p_condition:
-                        f.get('condition'),
-
-                      p_description:
-                        f.get('note')
-                    },
-
-                    'Return ' +
-                    t.assetCode +
-                    ' to service?'
-                  )
-
-                }}
-              >
-
-                <fieldset
-                  disabled={busy}
-                  className="space-y-3"
-                >
-
-                  <select
-                    className={field}
-                    name="condition"
-                    required
-                    aria-label="Inspected condition"
-                  >
-
-                    <option value="">
-                      Inspected condition
-                    </option>
-
-                    <option value="good">
-                      Good
-                    </option>
-
-                    <option value="fair">
-                      Fair
-                    </option>
-
-                  </select>
-
-                  <textarea
-                    className={field}
-                    name="note"
-                    placeholder="Inspection and repair notes"
-                    required
-                    maxLength={2000}
-                  />
-
-                  <label className="block">
-
-                    <input
-                      type="checkbox"
-                      required
-                    />
-
-                    {' '}I confirm this tool was inspected
-                    and is safe to use.
-
-                  </label>
-
-                  <button className={primary}>
-                    Approve return to service
-                  </button>
-
-                </fieldset>
-
-              </form>
-
-            </>
-
-          )}
+          </button>
 
         </article>
 
-      )}
-
-      {/* ==================================== */}
-      {/* FINANCIAL RECORDS                    */}
-      {/* ==================================== */}
-
-      {tab === 'Costs' && !id &&
-
-        assets.map(x => (
-
-          <article
-            className={card}
-            key={x.id}
-          >
-
-            <strong>
-
-              {x.name} · {x.code}
-
-              {x.retired && ' · Retired'}
-
-            </strong>
-
-            <p>
-
-              Purchase {money(x.price)}
-
-              {' · Repairs '}
-
-              {money(x.repairs)}
-
-              {' · Total '}
-
-              {money(x.spent)}
-
-            </p>
-
-            <p>
-              Replacement estimate {money(x.estimate)}
-            </p>
-
-            <button
-              className={btn}
-              onClick={() => open(x.id)}
-            >
-              Manage costs
-            </button>
-
-          </article>
-
-        ))
-
-      }
+      ))}
 
       {d && asset && (
 
@@ -1702,18 +1832,13 @@ function Records({
       )}
 
     </section>
+
   )
+
 }
 
 // ==========================================
-// EQUIPMENT COST EDITOR
-// 49.8L.6.1
-// ==========================================
-
-import Costs from '../../components/admin/EquipmentCosts'
-
-// ==========================================
-// PRIVATE DAMAGE PHOTOGRAPH VIEWER
+// DAMAGE PHOTOGRAPHS
 // ==========================================
 
 function Photos({
@@ -1722,66 +1847,57 @@ function Photos({
   folder: string
 }) {
 
-  const [photos, set] =
+  const [urls, set] =
     useState<string[] | null>(null)
 
   const [error, fail] = useState('')
 
-  const [rev, reload] = useState(0)
-
   const [index, show] = useState(0)
+
+  const [rev, reload] = useState(0)
 
   useEffect(() => {
 
     let live = true
 
-    const urls: string[] = []
+    const files: string[] = []
 
     async function load() {
 
-      try {
+      const bucket =
+        supabase.storage.from('equipment-damage')
 
-        const bucket =
-          supabase.storage.from('equipment-damage')
+      const r = await bucket.list(folder)
 
-        const files =
-          await bucket.list(folder)
+      if (r.error) throw Error(r.error.message)
 
-        if (files.error) {
-          throw Error(files.error.message)
+      for (const f of r.data ?? []) {
+
+        if (!live) return
+
+        if (!/^[1-6][.]jpg$/.test(f.name)) {
+          continue
         }
 
-        for (const f of files.data ?? []) {
+        const photo = await bucket.download(
 
-          if (!live) return
+          folder + '/' + f.name
 
-          if (!/^[1-6][.]jpg$/.test(f.name)) {
-            continue
-          }
+        )
 
-          const r = await bucket.download(
-            folder + '/' + f.name
-          )
+        if (!live) return
 
-          if (!live) return
+        if (photo.error || !photo.data) {
 
-          if (r.error || !r.data) {
-            throw Error('Photo unavailable.')
-          }
-
-          urls.push(
-            URL.createObjectURL(r.data)
-          )
+          throw Error('Photo unavailable.')
 
         }
 
-      } catch (e) {
+        files.push(
 
-        if (live) fail(message(e))
+          URL.createObjectURL(photo.data)
 
-      } finally {
-
-        if (live) set([...urls])
+        )
 
       }
 
@@ -1789,12 +1905,26 @@ function Photos({
 
     void load()
 
+      .catch(e => {
+
+        if (live) fail(msg(e))
+
+      })
+
+      .finally(() => {
+
+        if (live) set([...files])
+
+      })
+
     return () => {
 
       live = false
 
-      urls.forEach(
-        u => URL.revokeObjectURL(u)
+      files.forEach(
+
+        url => URL.revokeObjectURL(url)
+
       )
 
     }
@@ -1807,50 +1937,60 @@ function Photos({
 
       <button
         className={btn}
+
         onClick={() => {
+
           set(null)
+
           show(0)
+
           fail('')
+
           reload(n => n + 1)
+
         }}
       >
+
         Refresh photos
+
       </button>
 
-      {error && (
-        <p role="alert">{error}</p>
-      )}
+      {error && <p role="alert">{error}</p>}
 
-      {!photos ? (
+      {!urls ? (
 
         <p>Loading photos...</p>
 
-      ) : photos.length ? (
+      ) : urls.length ? (
 
         <>
 
           <img
-            className="max-h-96 w-full object-contain"
-            src={photos[index]}
-            alt="Damage"
+            className="max-h-96 w-full rounded-xl object-contain"
+            src={urls[index]}
+            alt="Equipment damage"
           />
 
-          {photos.map((url, i) => (
+          <div className="flex flex-wrap gap-2">
 
-            <button
-              key={url}
-              onClick={() => show(i)}
-            >
+            {urls.map((u, i) => (
 
-              <img
-                className="h-16 w-20 object-cover"
-                src={url}
-                alt={'Photo ' + (i + 1)}
-              />
+              <button
+                key={u}
+                onClick={() => show(i)}
+              >
 
-            </button>
+                <img
+                  className="h-16 w-20 rounded-lg object-cover"
+                  src={u}
+                  alt={'Photo ' + (i + 1)}
+                />
 
-          ))}
+              </button>
+
+            ))}
+
+          </div>
 
         </>
 
@@ -1863,11 +2003,27 @@ function Photos({
     </div>
 
   )
+
 }
 
 // ==========================================
-// EQUIPMENT MOVEMENT HISTORY
+// MOVEMENT HISTORY
 // ==========================================
+
+type Move = {
+  id: string
+  asset_id: string
+  asset_code: string
+  tool: string
+  movement_type: string
+  origin: string
+  destination: string
+  reason: string
+  serial_number: string | null
+  performed_at: string
+  performed_by: string | null
+  transfer_id: string | null
+}
 
 function History({
   company
@@ -1875,11 +2031,16 @@ function History({
   company: string
 }) {
 
-  const [query, search] = useState('')
+  const [q, search] = useState('')
 
   const [type, kind] = useState('')
 
+  const [error, fail] = useState('')
+
   const [asset, focus] =
+    useState<Move | null>(null)
+
+  const [cursor, page] =
     useState<Move | null>(null)
 
   const [rows, set] =
@@ -1889,12 +2050,7 @@ function History({
 
   const [loading, wait] = useState(true)
 
-  const [error, fail] = useState('')
-
   const [rev, reload] = useState(0)
-
-  const [cursor, page] =
-    useState<Move | null>(null)
 
   function reset() {
 
@@ -1912,101 +2068,7 @@ function History({
 
   }
 
-  // ========================================
-  // LOAD MOVEMENTS
-  // ========================================
-
-  useEffect(() => {
-
-    let live = true
-
-    async function load() {
-
-      try {
-
-        const r = await call(
-          company,
-          'equipment_movement_history_044',
-          {
-            p_search:
-              query.trim() || null,
-
-            p_type:
-              type || null,
-
-            p_asset_id:
-              asset?.asset_id ?? null,
-
-            p_before_time:
-              cursor?.performed_at ?? null,
-
-            p_before_id:
-              cursor?.id ?? null,
-
-            p_limit:
-              50
-          }
-        )
-
-        const batch =
-          list<Move>(r.movements)
-
-        if (
-          asset &&
-          batch.some(
-            m => m.asset_id !== asset.asset_id
-          )
-        ) {
-          throw Error('Unexpected asset.')
-        }
-
-        if (live) {
-
-          set(old =>
-            cursor
-              ? [...old, ...batch]
-              : batch
-          )
-
-          next(!!r.hasMore)
-
-          fail('')
-
-        }
-
-      } catch (e) {
-
-        if (live) fail(message(e))
-
-      } finally {
-
-        if (live) wait(false)
-
-      }
-
-    }
-
-    const timer =
-      window.setTimeout(load, 250)
-
-    return () => {
-
-      live = false
-
-      window.clearTimeout(timer)
-
-    }
-
-  }, [
-    company,
-    asset,
-    query,
-    type,
-    cursor,
-    rev
-  ])
-
-  function select(x: Move | null) {
+  function choose(x: Move | null) {
 
     focus(x)
 
@@ -2016,98 +2078,209 @@ function History({
 
     reset()
 
-    window.scrollTo({
-      top: 0,
-      behavior: 'smooth'
-    })
+    top()
 
   }
 
-  // ========================================
-  // HISTORY INTERFACE
-  // ========================================
+  useEffect(() => {
+
+    let live = true
+
+    const timer = window.setTimeout(
+
+      async () => {
+
+        try {
+
+          const r = await call(
+
+            company,
+
+            'equipment_movement_history_044',
+
+            {
+
+              p_search:
+                q.trim() || null,
+
+              p_type:
+                type || null,
+
+              p_asset_id:
+                asset?.asset_id ?? null,
+
+              p_before_time:
+                cursor?.performed_at ?? null,
+
+              p_before_id:
+                cursor?.id ?? null,
+
+              p_limit: 50
+
+            }
+
+          )
+
+          const batch =
+            list<Move>(r.movements)
+
+          if (
+
+            asset &&
+
+            batch.some(
+
+              m => m.asset_id !== asset.asset_id
+
+            )
+
+          ) {
+
+            throw Error('Unexpected asset.')
+
+          }
+
+          if (live) {
+
+            set(old =>
+
+              cursor
+
+                ? [...old, ...batch]
+
+                : batch
+
+            )
+
+            next(!!r.hasMore)
+
+            fail('')
+
+          }
+
+        } catch (e) {
+
+          if (live) fail(msg(e))
+
+        } finally {
+
+          if (live) wait(false)
+
+        }
+
+      },
+
+      250
+
+    )
+
+    return () => {
+
+      live = false
+
+      clearTimeout(timer)
+
+    }
+
+  }, [
+    company,
+    asset,
+    q,
+    type,
+    cursor,
+    rev
+  ])
 
   return (
 
     <section className="space-y-3">
 
-      <div className={card}>
+      <div className={box}>
 
-        <h2 className="font-bold">
+        <h2 className="text-xl font-bold">
 
           Movement history
 
           {asset &&
-            ' · ' + asset.tool + ' ' + asset.asset_code}
+
+            ' · ' + asset.tool + ' ' +
+            asset.asset_code
+
+          }
 
         </h2>
 
         <input
-          type="search"
           className={field}
+          value={q}
           placeholder="Search equipment, employee or location"
-          value={query}
+
           onChange={e => {
+
             search(e.target.value)
+
             reset()
+
           }}
         />
 
         <select
           className={field}
           value={type}
-          aria-label="Movement type"
+
           onChange={e => {
+
             kind(e.target.value)
+
             reset()
+
           }}
         >
 
-          <option value="">
-            All movements
-          </option>
+          <option value="">All movements</option>
 
-          {Object.entries(kinds).map(
+          {Object.entries(kinds).map(([k, v]) => (
 
-            ([k, v]) => (
+            <option
+              key={k}
+              value={k}
+            >
 
-              <option
-                key={k}
-                value={k}
-              >
-                {v}
-              </option>
+              {v}
 
-            )
+            </option>
 
-          )}
+          ))}
 
         </select>
 
-        <button
-          className={btn}
-          onClick={() => select(null)}
-        >
-          Clear filters
-        </button>
+        <div className="flex flex-wrap gap-2">
 
-        <button
-          className={btn}
-          onClick={reset}
-        >
-          Refresh
-        </button>
+          <button
+            className={btn}
+            onClick={() => choose(null)}
+          >
+
+            Clear filters
+
+          </button>
+
+          <button
+            className={btn}
+            onClick={reset}
+          >
+
+            Refresh
+
+          </button>
+
+        </div>
 
       </div>
 
-      {/* MOVEMENT RECORDS */}
-
       {rows.map(m => (
 
-        <article
-          className={card}
-          key={m.id}
-        >
+        <article key={m.id} className={box}>
 
           <strong>
 
@@ -2134,9 +2307,7 @@ function History({
 
           {m.serial_number && (
 
-            <p>
-              Serial {m.serial_number}
-            </p>
+            <p>Serial {m.serial_number}</p>
 
           )}
 
@@ -2144,7 +2315,7 @@ function History({
 
             <button
               className={btn}
-              onClick={() => select(m)}
+              onClick={() => choose(m)}
             >
 
               View full tool history
@@ -2179,29 +2350,33 @@ function History({
 
       ))}
 
-      {/* PAGINATION */}
-
       {loading ? (
 
         <p>Loading...</p>
 
       ) : error ? (
 
-        <p role="alert">
+        <div role="alert" className={box}>
 
-          {error}
+          <p>{error}</p>
 
           <button
             className={btn}
+
             onClick={() => {
+
               wait(true)
+
               reload(n => n + 1)
+
             }}
           >
+
             Retry
+
           </button>
 
-        </p>
+        </div>
 
       ) : !rows.length ? (
 
@@ -2213,9 +2388,13 @@ function History({
 
           <button
             className={btn}
+
             onClick={() => {
+
               wait(true)
+
               page(rows[rows.length - 1])
+
             }}
           >
 
@@ -2230,4 +2409,5 @@ function History({
     </section>
 
   )
+
 }
