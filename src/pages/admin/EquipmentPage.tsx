@@ -1,196 +1,261 @@
-
-import { useEffect, useState } from 'react'
 import {
-  Wrench,
-  Package,
-  Plus,
-  Search,
-  Pencil,
-  RefreshCw,
-  LoaderCircle,
-  AlertCircle,
-  CheckCircle2,
-  X,
-  Save,
-  LayoutDashboard,
-  ClipboardList,
-  Users,
-  ArrowLeftRight,
-  Warehouse,
-  History,
-  Settings
-} from 'lucide-react'
+  useEffect,
+  useRef,
+  useState
+} from 'react'
+
+import type { FormEvent } from 'react'
 
 import { supabase } from '../../lib/supabase'
-import PhysicalEquipmentPanel from '../../components/admin/PhysicalEquipmentPanel'
-import EquipmentRequestsPanel from '../../components/admin/EquipmentRequestsPanel'
+import { companyConfig } from '../../config/company'
+
+import EquipmentOverview
+  from '../../components/admin/EquipmentOverview'
+
+import PhysicalEquipmentPanel
+  from '../../components/admin/PhysicalEquipmentPanel'
+
+import EquipmentRequestsPanel
+  from '../../components/admin/EquipmentRequestsPanel'
 
 // ==========================================
-// TYPES
+// EQUIPMENT MANAGEMENT
 // ==========================================
 
-type ItemType = 'tool' | 'consumable'
+const names = [
+  'Overview',
+  'Catalog',
+  'Physical Equipment',
+  'Assignments',
+  'Requests',
+  'Transfers',
+  'Equipment Box',
+  'Maintenance',
+  'Costs',
+  'History'
+] as const
 
-type EquipmentTab =
-  | 'Overview'
-  | 'Catalog'
-  | 'Physical Equipment'
-  | 'Assignments'
-  | 'Requests'
-  | 'Transfers'
-  | 'Equipment Box'
-  | 'Maintenance'
-  | 'History'
-
-type EquipmentItem = {
-  id: string
-  name: string
-  description: string | null
-  type: ItemType
-  unit: string | null
-  isActive: boolean
-  createdAt: string
-  updatedAt: string
-  requirementCount: number
-}
-
-type EquipmentForm = {
-  name: string
-  description: string
-  type: ItemType
-  unit: string
-  isActive: boolean
-}
-
-type LoadResult = {
-  key: string
-  items?: EquipmentItem[]
-  counts?: Record<string, number>
-  error?: string
-}
+type Tab = typeof names[number]
 
 type Props = {
   companyId?: string
   demo?: boolean
 }
 
+const physical = {
+  'Physical Equipment': 'physical',
+  Assignments: 'assignments',
+  'Equipment Box': 'locations'
+} as const
+
 // ==========================================
-// CONFIGURATION
+// STYLING
 // ==========================================
 
-const tabs = [
-  {
-    name: 'Overview',
-    icon: LayoutDashboard,
-    available: false
-  },
-  {
-    name: 'Catalog',
-    icon: ClipboardList,
-    available: true
-  },
-  {
-    name: 'Physical Equipment',
-    icon: Wrench,
-    available: true
-  },
-  {
-    name: 'Assignments',
-    icon: Users,
-    available: true
-  },
-  {
-    name: 'Requests',
-    icon: Package,
-    available: true
-  },
-  {
-    name: 'Transfers',
-    icon: ArrowLeftRight,
-    available: false
-  },
-  {
-    name: 'Equipment Box',
-    icon: Warehouse,
-    available: true
-  },
-  {
-    name: 'Maintenance',
-    icon: Settings,
-    available: false
-  },
-  {
-    name: 'History',
-    icon: History,
-    available: false
-  }
-] as const
+const card =
+  'space-y-3 rounded-xl border border-app-border bg-white p-4 text-sm'
 
-const emptyForm: EquipmentForm = {
-  name: '',
-  description: '',
-  type: 'tool',
-  unit: '',
-  isActive: true
+const btn =
+  'rounded-lg border border-app-border px-4 py-3 text-sm font-semibold disabled:opacity-50'
+
+const primary =
+  btn + ' bg-brand-primary text-white'
+
+const field =
+  'block w-full rounded-lg border border-app-border bg-white p-3 text-base'
+
+// ==========================================
+// FORMATTING
+// ==========================================
+
+const money = (n: number | null) =>
+  n == null
+    ? 'Unknown'
+    : n.toLocaleString('en-US', {
+        style: 'currency',
+        currency: 'USD'
+      })
+
+const date = (d: string) =>
+  new Date(d).toLocaleString('en-US', {
+    timeZone: companyConfig.settings.timezone
+  })
+
+const message = (e: unknown) =>
+  e instanceof Error
+    ? e.message
+    : 'Unable to load equipment.'
+
+// ==========================================
+// DATABASE FUNCTIONS
+// ==========================================
+
+const maintenance =
+  'equipment_maintenance_045'
+
+const finance =
+  'equipment_finance_047'
+
+const catalog =
+  'manage_equipment_catalog'
+
+// ==========================================
+// CATALOG TYPES
+// ==========================================
+
+type Item = {
+  id: string
+  name: string
+  description: string | null
+  type: string
+  unit: string | null
+  isActive: boolean
+  updatedAt: string
+  requirementCount: number
 }
 
-const cardClass =
-  'rounded-xl border border-app-border bg-white p-5'
-
-const inputClass =
-  'mt-2 w-full rounded-lg border border-app-border bg-white px-3 py-3 text-sm text-app-text outline-none focus:border-brand-secondary disabled:bg-slate-100'
-
-const labelClass =
-  'block text-sm font-medium text-app-text'
-
-const primaryButton =
-  'inline-flex items-center justify-center gap-2 rounded-lg bg-brand-primary px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-secondary disabled:cursor-not-allowed disabled:opacity-50'
-
-const secondaryButton =
-  'inline-flex items-center justify-center gap-2 rounded-lg border border-app-border bg-white px-4 py-3 text-sm font-medium text-app-text hover:bg-app-background disabled:opacity-50'
-
 // ==========================================
-// DEMO DATA
+// TRANSFER TYPES
 // ==========================================
 
-const demoItems: EquipmentItem[] = [
-  {
-    id: 'demo-1',
-    name: 'Blue Brush',
-    description: 'Reusable cleaning brush',
-    type: 'tool',
-    unit: 'each',
-    isActive: true,
-    createdAt: '',
-    updatedAt: '',
-    requirementCount: 2
-  },
-  {
-    id: 'demo-2',
-    name: 'Buffer',
-    description: 'Electric polishing equipment',
-    type: 'tool',
-    unit: 'each',
-    isActive: true,
-    createdAt: '',
-    updatedAt: '',
-    requirementCount: 1
-  },
-  {
-    id: 'demo-3',
-    name: 'Cleaning Pads',
-    description: 'Disposable cleaning pads',
-    type: 'consumable',
-    unit: 'pads',
-    isActive: true,
-    createdAt: '',
-    updatedAt: '',
-    requirementCount: 2
+type Transfer = {
+  id: string
+  direction: string
+  status: string
+  equipmentName: string
+  assetCode: string
+  fromEmployeeName: string
+  fromEmployeeNumber: string
+  toEmployeeName: string
+  toEmployeeNumber: string
+  senderNote: string
+  recipientNote: string
+  createdAt: string
+  resolvedAt: string | null
+  movementId: string | null
+}
+
+// ==========================================
+// MAINTENANCE TYPES
+// ==========================================
+
+type Ticket = {
+  id: string
+  assetId: string
+  assetCode: string
+  equipmentName: string
+  updatedAt: string
+  reporterName: string
+  reporterNumber: string
+  description: string
+  category: string
+  reportedAt: string
+  status: string
+  reserved: boolean
+  clearanceNote: string
+  clearedAt: string
+}
+
+// ==========================================
+// FINANCIAL TYPES
+// ==========================================
+
+type Asset = {
+  id: string
+  code: string
+  name: string
+  price: number | null
+  purchaseDate: string | null
+  version: string
+  spent: number
+  repairs: number
+  estimate: number | null
+  retired: string | null
+  reason: string | null
+  replacement: string | null
+
+  entries: {
+    id: string
+    date: string
+    amount: number
+    note: string
+    caseId: string
+  }[]
+}
+
+// ==========================================
+// MOVEMENT HISTORY TYPES
+// ==========================================
+
+type Move = {
+  id: string
+  asset_id: string
+  asset_code: string
+  tool: string
+  movement_type: string
+  origin: string
+  destination: string
+  reason: string
+  serial_number: string | null
+  performed_at: string
+  performed_by: string | null
+  transfer_id: string | null
+}
+
+const kinds: Record<string, string> = {
+  initial_assignment: 'Initial assignment',
+  admin_relocation: 'Admin relocation',
+  custody_correction: 'Custody correction',
+  employee_checkout: 'Checkout',
+  employee_return: 'Return',
+  employee_transfer: 'Employee transfer'
+}
+
+const stages: Record<string, string> = {
+  open: 'Awaiting review',
+  in_repair: 'In repair',
+  cleared: 'Cleared',
+  retired: 'Retired'
+}
+
+// ==========================================
+// DATABASE REQUEST HELPER
+// ==========================================
+
+async function call(
+  company: string,
+  fn: string,
+  args: Record<string, unknown>
+) {
+  const { data, error } = await supabase.rpc(
+    fn,
+    {
+      ...args,
+      p_company_id: company
+    }
+  )
+
+  if (error) {
+    throw Error(error.message)
   }
-]
+
+  if (!company || data?.companyId !== company) {
+    throw Error('Company verification failed.')
+  }
+
+  return data
+}
+
+function list<T>(value: unknown): T[] {
+  if (!Array.isArray(value)) {
+    throw Error('Unexpected equipment response.')
+  }
+
+  return value
+}
 
 // ==========================================
-// MAIN COMPONENT
+// MAIN EQUIPMENT PAGE
 // ==========================================
 
 export default function EquipmentPage({
@@ -198,522 +263,83 @@ export default function EquipmentPage({
   demo = false
 }: Props) {
 
-  const [activeTab, setActiveTab] =
-    useState<EquipmentTab>('Catalog')
-
-  const [childEditorOpen, setChildEditorOpen] =
-    useState(false)
-
-  const [result, setResult] =
-    useState<LoadResult | null>(null)
-
-  const [revision, setRevision] = useState(0)
-  const [saving, setSaving] = useState(false)
-  const [message, setMessage] = useState('')
-  const [formError, setFormError] = useState('')
-
-  const [search, setSearch] = useState('')
-
-  const [typeFilter, setTypeFilter] =
-    useState<'all' | ItemType>('all')
-
-  const [statusFilter, setStatusFilter] =
-    useState<'all' | 'active' | 'inactive'>('active')
-
-  const [editorOpen, setEditorOpen] =
-    useState(false)
-
-  const [editingItem, setEditingItem] =
-    useState<EquipmentItem | null>(null)
-
-  const [form, setForm] =
-    useState<EquipmentForm>({
-      ...emptyForm
-    })
-
-  const requestKey =
-    `${companyId ?? ''}:${revision}`
-
-  // ========================================
-  // LOAD CATALOG AND REGISTERED COUNTS
-  // ========================================
-
-  useEffect(() => {
-
-    if (
-      demo ||
-      !companyId ||
-      activeTab !== 'Catalog'
-    ) return
-
-    const activeCompanyId = companyId
-    let active = true
-
-    async function loadCatalog() {
-
-      try {
-
-        const [catalogResponse, assetResponse] =
-          await Promise.all([
-
-            supabase.rpc(
-              'manage_equipment_catalog',
-              {
-                p_company_id: activeCompanyId,
-                p_action: 'read'
-              }
-            ),
-
-            supabase.rpc(
-              'manage_equipment_assets',
-              {
-                p_company_id: activeCompanyId,
-                p_action: 'read'
-              }
-            )
-
-          ])
-
-        if (catalogResponse.error) {
-          throw new Error(
-            catalogResponse.error.message
-          )
-        }
-
-        if (assetResponse.error) {
-          throw new Error(
-            assetResponse.error.message
-          )
-        }
-
-        if (
-          catalogResponse.data?.companyId
-            !== activeCompanyId ||
-          !Array.isArray(
-            catalogResponse.data?.items
-          ) ||
-          assetResponse.data?.companyId
-            !== activeCompanyId ||
-          !Array.isArray(
-            assetResponse.data?.assets
-          )
-        ) {
-          throw new Error(
-            'Invalid equipment response.'
-          )
-        }
-
-        const counts: Record<string, number> = {}
-
-        for (const asset of assetResponse.data.assets) {
-
-          counts[asset.equipmentId] =
-            (counts[asset.equipmentId] ?? 0) + 1
-
-        }
-
-        if (active) {
-          setResult({
-            key: requestKey,
-            items: catalogResponse.data.items,
-            counts
-          })
-        }
-
-      } catch (err) {
-
-        if (active) {
-          setResult({
-            key: requestKey,
-            error:
-              err instanceof Error
-                ? err.message
-                : 'Unable to load equipment.'
-          })
-        }
-
-      }
-
-    }
-
-    void loadCatalog()
-
-    return () => {
-      active = false
-    }
-
-  }, [
-    companyId,
-    demo,
-    activeTab,
-    requestKey
-  ])
-
-  // ========================================
-  // CURRENT DATA
-  // ========================================
-
-  const currentResult =
-    result?.key === requestKey
-      ? result
-      : null
-
-  const items = demo
-    ? demoItems
-    : currentResult?.items ?? []
-
-  const registeredCounts =
-    currentResult?.counts ?? {}
-
-  const loading =
-    !demo &&
-    Boolean(companyId) &&
-    !currentResult
-
-  const error = demo
-    ? ''
-    : !companyId
-      ? 'No company account is available.'
-      : currentResult?.error ?? ''
-
-  const activeItems = items.filter(
-    item => item.isActive
-  )
-
-  const activeTools = activeItems.filter(
-    item => item.type === 'tool'
-  )
-
-  const activeConsumables = activeItems.filter(
-    item => item.type === 'consumable'
-  )
-
-  const registeredTotal =
-    Object.values(registeredCounts)
-      .reduce(
-        (total, count) => total + count,
-        0
-      )
-
-  const filteredItems = items.filter(item => {
-
-    const matchesSearch = [
-      item.name,
-      item.description ?? '',
-      item.unit ?? ''
-    ].join(' ')
-      .toLowerCase()
-      .includes(
-        search.trim().toLowerCase()
-      )
-
-    const matchesType =
-      typeFilter === 'all' ||
-      item.type === typeFilter
-
-    const matchesStatus =
-      statusFilter === 'all' ||
-      (
-        statusFilter === 'active' &&
-        item.isActive
-      ) ||
-      (
-        statusFilter === 'inactive' &&
-        !item.isActive
-      )
-
+  if (!companyId && !demo) {
     return (
-      matchesSearch &&
-      matchesType &&
-      matchesStatus
+      <p role="alert">
+        No company selected.
+      </p>
     )
-
-  })
-
-  // ========================================
-  // NAVIGATION
-  // ========================================
-
-  function changeTab(tab: EquipmentTab) {
-
-    if (
-      saving ||
-      editorOpen ||
-      childEditorOpen ||
-      tab === activeTab
-    ) return
-
-    setActiveTab(tab)
-    setMessage('')
-
-    if (tab === 'Catalog') {
-      setRevision(
-        previous => previous + 1
-      )
-    }
   }
-
-  function refreshCatalog() {
-    setMessage('')
-    setRevision(previous => previous + 1)
-  }
-
-  // ========================================
-  // CATALOG EDITOR
-  // ========================================
-
-  function createEquipment() {
-
-    setEditingItem(null)
-    setForm({ ...emptyForm })
-    setFormError('')
-    setMessage('')
-    setEditorOpen(true)
-
-  }
-
-  function editEquipment(item: EquipmentItem) {
-
-    setEditingItem(item)
-
-    setForm({
-      name: item.name,
-      description: item.description ?? '',
-      type: item.type,
-      unit: item.unit ?? '',
-      isActive: item.isActive
-    })
-
-    setFormError('')
-    setMessage('')
-    setEditorOpen(true)
-
-  }
-
-  function closeEditor() {
-    if (saving) return
-
-    setEditorOpen(false)
-    setEditingItem(null)
-    setFormError('')
-  }
-
-  const protectedItem = Boolean(
-    editingItem &&
-    (
-      editingItem.requirementCount > 0 ||
-      (registeredCounts[editingItem.id] ?? 0) > 0
-    )
-  )
-
-  // ========================================
-  // SAVE CATALOG ITEM
-  // ========================================
-
-  async function saveEquipment() {
-
-    if (
-      saving ||
-      demo ||
-      !companyId ||
-      !form.name.trim()
-    ) return
-
-    setSaving(true)
-    setFormError('')
-    setMessage('')
-
-    try {
-
-      const { data, error } =
-        await supabase.rpc(
-          'manage_equipment_catalog',
-          {
-            p_company_id: companyId,
-            p_action: 'save',
-            p_equipment_id:
-              editingItem?.id ?? null,
-            p_name: form.name.trim(),
-            p_description:
-              form.description.trim() || null,
-            p_item_type: form.type,
-            p_default_unit:
-              form.unit.trim() || null,
-            p_is_active: form.isActive,
-            p_expected_updated_at:
-              editingItem?.updatedAt ?? null
-          }
-        )
-
-      if (error) {
-        throw new Error(error.message)
-      }
-
-      if (
-        data?.companyId !== companyId ||
-        !Array.isArray(data?.items)
-      ) {
-        throw new Error(
-          'Invalid equipment save response.'
-        )
-      }
-
-      setMessage(
-        editingItem
-          ? 'Equipment updated successfully.'
-          : 'Equipment added successfully.'
-      )
-
-      setSearch('')
-      setTypeFilter('all')
-
-      setStatusFilter(
-        form.isActive
-          ? 'active'
-          : 'inactive'
-      )
-
-      setEditorOpen(false)
-      setEditingItem(null)
-
-      setRevision(
-        previous => previous + 1
-      )
-
-    } catch (err) {
-
-      setFormError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to save equipment.'
-      )
-
-    } finally {
-
-      setSaving(false)
-
-    }
-  }
-
-  // ========================================
-  // MAIN PAGE
-  // ========================================
 
   return (
+    <Manager
+      key={demo ? 'demo' : companyId}
+      company={companyId ?? ''}
+      demo={demo}
+    />
+  )
+}
 
-    <div className="space-y-6">
+// ==========================================
+// EQUIPMENT NAVIGATION
+// ==========================================
+
+function Manager({
+  company,
+  demo
+}: {
+  company: string
+  demo: boolean
+}) {
+
+  const [tab, go] = useState<Tab>(
+    demo ? 'Catalog' : 'Overview'
+  )
+
+  const [locked, lock] =
+    useState(false)
+
+  const tabs = names.map(name => ({
+    name,
+    available: !demo || name === 'Catalog'
+  }))
+
+  return (
+    <div className="space-y-5 text-app-text">
 
       {/* PAGE HEADER */}
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
-
-        <div>
-
-          <h1 className="text-3xl font-bold text-app-text">
-            Equipment Management
-          </h1>
-
-          <p className="mt-1 text-sm text-app-muted">
-            Manage company tools, supplies,
-            assignments and storage.
-          </p>
-
-        </div>
-
-        {activeTab === 'Catalog' && (
-
-          <div className="flex flex-wrap gap-3">
-
-            <button
-              type="button"
-              disabled={
-                loading ||
-                saving ||
-                editorOpen
-              }
-              onClick={refreshCatalog}
-              className={secondaryButton}
-            >
-
-              <RefreshCw
-                size={17}
-                className={
-                  loading ? 'animate-spin' : ''
-                }
-              />
-
-              Refresh
-
-            </button>
-
-            <button
-              type="button"
-              disabled={
-                demo ||
-                loading ||
-                saving ||
-                editorOpen ||
-                Boolean(error)
-              }
-              onClick={createEquipment}
-              className={primaryButton}
-            >
-
-              <Plus size={19} />
-
-              Add Equipment
-
-            </button>
-
-          </div>
-
-        )}
-
-      </div>
+      <h1 className="text-3xl font-bold">
+        Equipment Management
+      </h1>
 
       {/* NAVIGATION */}
 
       <nav
         aria-label="Equipment sections"
-        className="flex flex-wrap gap-2 rounded-xl border border-app-border bg-white p-3"
+        className="flex flex-wrap gap-2"
       >
 
-        {tabs.map(tab => (
+        {tabs.map(t => (
 
           <button
-            key={tab.name}
             type="button"
-            disabled={
-              !tab.available ||
-              saving ||
-              editorOpen ||
-              childEditorOpen
-            }
+            key={t.name}
+            disabled={locked || !t.available}
             aria-current={
-              activeTab === tab.name
+              tab === t.name
                 ? 'page'
                 : undefined
             }
-            onClick={() =>
-              changeTab(tab.name)
+            className={
+              tab === t.name
+                ? primary
+                : btn
             }
-            title={
-              tab.available
-                ? tab.name
-                : 'Upcoming equipment module'
-            }
-            className={`flex items-center gap-2 rounded-lg px-4 py-3 text-sm font-medium transition ${
-              activeTab === tab.name
-                ? 'bg-brand-primary text-white'
-                : tab.available
-                  ? 'text-app-muted hover:bg-app-background hover:text-brand-secondary'
-                  : 'cursor-not-allowed text-app-muted opacity-60'
-            }`}
+            onClick={() => go(t.name)}
           >
 
-            <tab.icon size={17} />
-
-            {tab.name}
+            {t.name}
 
           </button>
 
@@ -721,769 +347,2282 @@ export default function EquipmentPage({
 
       </nav>
 
-      {/* PHYSICAL EQUIPMENT */}
+      {/* OVERVIEW DASHBOARD */}
 
-      {activeTab === 'Requests' && (
+      {tab === 'Overview' ? (
+
+        <EquipmentOverview
+          companyId={company}
+          demo={demo}
+          tabs={tabs}
+          onNavigate={go}
+        />
+
+      ) : tab === 'Requests' ? (
+
         <EquipmentRequestsPanel
-          companyId={companyId}
+          companyId={company}
           demo={demo}
-          onEditorChange={setChildEditorOpen}
+          onEditorChange={lock}
         />
-      )}
 
-      {activeTab === 'Physical Equipment' && (
+      ) : (
+
+        tab === 'Physical Equipment' ||
+        tab === 'Assignments' ||
+        tab === 'Equipment Box'
+
+      ) ? (
 
         <PhysicalEquipmentPanel
-          key={`physical-${companyId ?? 'demo'}`}
-          companyId={companyId}
+          key={tab}
+          companyId={company}
           demo={demo}
-          view="physical"
-          onEditorChange={setChildEditorOpen}
+          view={physical[tab]}
+          onEditorChange={lock}
+        />
+
+      ) : tab === 'History' ? (
+
+        <History company={company} />
+
+      ) : (
+
+        <Records
+          key={tab}
+          company={company}
+          demo={demo}
+          tab={tab}
+          lock={lock}
         />
 
       )}
 
-      {/* ASSIGNMENTS */}
+    </div>
+  )
+}
 
-      {activeTab === 'Assignments' && (
+// ==========================================
+// EQUIPMENT DATA
+// ==========================================
 
-        <PhysicalEquipmentPanel
-          key={`assignments-${companyId ?? 'demo'}`}
-          companyId={companyId}
-          demo={demo}
-          view="assignments"
-          onEditorChange={setChildEditorOpen}
-        />
+type Data = {
+  items: Item[]
+  counts: Record<string, number>
+  transfers: Transfer[]
+  cases: Ticket[]
+  assets: Asset[]
+}
 
-      )}
+// ==========================================
+// LOAD EQUIPMENT RECORDS
+// ==========================================
 
-      {/* STORAGE LOCATIONS */}
+async function read(
+  company: string,
+  tab: Tab,
+  demo: boolean
+) {
 
-      {activeTab === 'Equipment Box' && (
+  const out: Data = {
+    items: [],
+    counts: {},
+    transfers: [],
+    cases: [],
+    assets: []
+  }
 
-        <PhysicalEquipmentPanel
-          key={`locations-${companyId ?? 'demo'}`}
-          companyId={companyId}
-          demo={demo}
-          view="locations"
-          onEditorChange={setChildEditorOpen}
-        />
+  // Demonstration catalog.
 
-      )}
+  if (demo) {
 
-      {/* CATALOG */}
+    out.items = [
+      'Blue Brush',
+      'Buffer',
+      'Cleaning Pads'
+    ].map((name, i) => ({
+      name,
+      id: String(i),
+      description: 'Demo',
+      type: i === 2 ? 'consumable' : 'tool',
+      unit: 'each',
+      updatedAt: '',
+      requirementCount: 0,
+      isActive: true
+    }))
 
-      {activeTab === 'Catalog' && (
+  } else if (tab === 'Catalog') {
 
-        <>
+    // Physical equipment and catalog.
 
-          {demo && (
+    const [c, a] = await Promise.all(
 
-            <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
-              Demonstration catalog.
-              Changes are not saved.
-            </div>
+      [
+        catalog,
+        'manage_equipment_assets'
+      ].map(fn =>
+        call(company, fn, {
+          p_action: 'read'
+        })
+      )
 
-          )}
+    )
 
-          {message && (
+    out.items = list<Item>(c.items)
 
-            <div
-              role="status"
-              className="flex items-center gap-3 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800"
+    for (
+      const x of list<{
+        equipmentId: string
+      }>(a.assets)
+    ) {
+
+      out.counts[x.equipmentId] =
+        (out.counts[x.equipmentId] ?? 0) + 1
+
+    }
+
+  } else if (tab === 'Transfers') {
+
+    // Employee transfers.
+
+    const r = await call(
+      company,
+      'employee_equipment_transfers_043',
+      {
+        p_action: 'admin_read'
+      }
+    )
+
+    out.transfers =
+      list<Transfer>(r.transfers)
+
+    if (
+      out.transfers.some(
+        t => t.direction !== 'management'
+      )
+    ) {
+      throw Error('Admin access required.')
+    }
+
+  } else {
+
+    // Maintenance records.
+
+    const m = await call(
+      company,
+      maintenance,
+      {
+        p_action: 'read'
+      }
+    )
+
+    if (m.role !== 'admin') {
+      throw Error('Admin access required.')
+    }
+
+    out.cases = list<Ticket>(m.cases)
+
+    // Financial records.
+
+    if (tab === 'Costs') {
+
+      out.assets = list<Asset>(
+        (
+          await call(
+            company,
+            finance,
+            {
+              p_action: 'read'
+            }
+          )
+        ).assets
+      )
+
+    }
+
+  }
+
+  return out
+}
+
+// ==========================================
+// CATALOG, TRANSFERS, MAINTENANCE AND COSTS
+// ==========================================
+
+function Records({
+  company,
+  tab,
+  demo,
+  lock
+}: {
+  company: string
+  tab: Tab
+  demo: boolean
+  lock: (v: boolean) => void
+}) {
+
+  const [data, set] =
+    useState<Data | null>(null)
+
+  const [query, search] =
+    useState('')
+
+  const [status, filter] = useState(
+    tab === 'Catalog' || tab === 'Maintenance'
+      ? 'active'
+      : 'all'
+  )
+
+  const [type, kind] = useState('all')
+
+  const [id, select] = useState('')
+
+  const [error, fail] = useState('')
+
+  const [notice, tell] = useState('')
+
+  const [rev, reload] = useState(0)
+
+  const [busy, save] = useState(false)
+
+  const [limit, show] = useState(20)
+
+  const guard = useRef(false)
+
+  // ========================================
+  // AUTOMATIC REFRESH
+  // ========================================
+
+  useEffect(() => {
+
+    if (id) return
+
+    let live = true
+    let loading = false
+
+    async function load() {
+
+      if (loading || document.hidden) return
+
+      loading = true
+
+      try {
+
+        const result = await read(
+          company,
+          tab,
+          demo
+        )
+
+        if (live) {
+          set(result)
+          fail('')
+        }
+
+      } catch (e) {
+
+        if (live) {
+          set(null)
+          fail(message(e))
+        }
+
+      } finally {
+
+        loading = false
+
+      }
+
+    }
+
+    void load()
+
+    const timer =
+      window.setInterval(load, 30000)
+
+    window.addEventListener('focus', load)
+
+    document.addEventListener(
+      'visibilitychange',
+      load
+    )
+
+    return () => {
+
+      live = false
+
+      window.clearInterval(timer)
+
+      window.removeEventListener(
+        'focus',
+        load
+      )
+
+      document.removeEventListener(
+        'visibilitychange',
+        load
+      )
+
+    }
+
+  }, [company, tab, demo, id, rev])
+
+  // ========================================
+  // OPEN AND CLOSE EDITORS
+  // ========================================
+
+  function open(key: string) {
+
+    lock(!!key)
+
+    select(key)
+
+    fail('')
+
+    tell('')
+
+    window.scrollTo({
+      top: 0,
+      behavior: 'smooth'
+    })
+
+  }
+
+  // ========================================
+  // SAVE DATABASE CHANGES
+  // ========================================
+
+  async function submit(
+    e: FormEvent<HTMLFormElement>,
+    fn: string,
+    action: string,
+    args: Record<string, unknown>,
+    confirmText = ''
+  ) {
+
+    e.preventDefault()
+
+    if (
+      guard.current ||
+      demo ||
+      (
+        confirmText &&
+        !window.confirm(confirmText)
+      )
+    ) return
+
+    guard.current = true
+
+    save(true)
+
+    fail('')
+
+    try {
+
+      const r = await call(
+        company,
+        fn,
+        {
+          ...args,
+          p_action: action
+        }
+      )
+
+      if (
+        fn === catalog
+          ? !Array.isArray(r.items)
+          : r.savedId !== id ||
+            r.action !== action
+      ) {
+        throw Error(
+          'Refresh to verify the change.'
+        )
+      }
+
+      set(null)
+
+      open('')
+
+      search('')
+
+      filter('all')
+
+      kind('all')
+
+      tell('Saved successfully.')
+
+    } catch (err) {
+
+      fail(message(err))
+
+    } finally {
+
+      guard.current = false
+
+      save(false)
+
+    }
+
+  }
+
+  // ========================================
+  // SEARCH AND FILTERING
+  // ========================================
+
+  const d = data
+
+  const match = (...values: unknown[]) =>
+    values
+      .join(' ')
+      .toLowerCase()
+      .includes(query.trim().toLowerCase())
+
+  const item =
+    d?.items.find(x => x.id === id)
+
+  const protectedItem =
+    !!item &&
+    (
+      item.requirementCount > 0 ||
+      (d?.counts[item.id] ?? 0) > 0
+    )
+
+  const t =
+    d?.cases.find(x => x.id === id)
+
+  const asset =
+    d?.assets.find(x => x.id === id)
+
+  const transfers = d?.transfers.filter(
+    x =>
+      (
+        status === 'all' ||
+        x.status === status
+      ) &&
+      match(
+        x.equipmentName,
+        x.assetCode,
+        x.fromEmployeeName,
+        '#' + x.fromEmployeeNumber,
+        x.toEmployeeName,
+        '#' + x.toEmployeeNumber,
+        x.id,
+        x.movementId
+      )
+  ) ?? []
+
+  const options =
+    tab === 'Catalog'
+      ? ['active', 'inactive']
+      : tab === 'Maintenance'
+        ? ['active', ...Object.keys(stages)]
+        : tab === 'Transfers'
+          ? [
+              'pending',
+              'accepted',
+              'declined',
+              'cancelled',
+              'invalidated'
+            ]
+          : ['active', 'retired']
+
+  const items = d?.items.filter(
+    x =>
+      match(x.name, x.description, x.unit) &&
+      (
+        type === 'all' ||
+        x.type === type
+      ) &&
+      (
+        status === 'all' ||
+        x.isActive === (status === 'active')
+      )
+  ) ?? []
+
+  const cases = d?.cases.filter(
+    x =>
+      match(
+        x.equipmentName,
+        x.assetCode,
+        x.reporterName,
+        '#' + x.reporterNumber,
+        x.category,
+        x.description
+      ) &&
+      (
+        status === 'all' ||
+        status === x.status ||
+        (
+          status === 'active' &&
+          ['open', 'in_repair'].includes(x.status)
+        )
+      )
+  ) ?? []
+
+  const assets = d?.assets.filter(
+    x =>
+      match(
+        x.name,
+        x.code,
+        x.retired ? 'retired' : ''
+      ) &&
+      (
+        status === 'all' ||
+        !!x.retired === (status === 'retired')
+      )
+  ) ?? []
+
+  // ========================================
+  // RECORDS INTERFACE
+  // ========================================
+
+  return (
+
+    <section className="space-y-4">
+
+      <div className={card}>
+
+        <div className="flex flex-wrap items-center gap-3">
+
+          <h2 className="mr-auto text-xl font-bold">
+            {tab}
+          </h2>
+
+          {!id && tab === 'Catalog' && !demo && d && (
+
+            <button
+              className={primary}
+              onClick={() => open('new')}
             >
-
-              <CheckCircle2 size={19} />
-
-              {message}
-
-            </div>
+              Add equipment
+            </button>
 
           )}
 
-          {error && (
+          <button
+            className={btn}
+            disabled={busy}
+            onClick={() =>
+              id
+                ? open('')
+                : reload(n => n + 1)
+            }
+          >
 
-            <div
-              role="alert"
-              className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
-            >
+            {id
+              ? 'Back without saving'
+              : 'Refresh'}
 
-              <AlertCircle size={19} />
+          </button>
 
-              {error}
+        </div>
 
-            </div>
+        {error && (
+          <p
+            role="alert"
+            className="text-red-700"
+          >
+            {error}
+          </p>
+        )}
 
-          )}
+        {notice && (
+          <p role="status">
+            {notice}
+          </p>
+        )}
 
-          {loading ? (
+        {!d && !error && (
+          <p>Loading...</p>
+        )}
 
-            <div className="flex items-center justify-center gap-3 rounded-xl border border-app-border bg-white p-16 text-app-muted">
+        {d && !id && (
 
-              <LoaderCircle
-                size={24}
-                className="animate-spin text-brand-secondary"
-              />
+          <>
 
-              Loading equipment catalog...
+            {/* CATALOG STATISTICS */}
 
-            </div>
+            {tab === 'Catalog' && (
 
-          ) : !error && (
+              <p>
 
-            <>
+                {d.items.filter(x => x.isActive).length}
+                {' '}active items ·
 
-              {/* STATISTICS */}
+                {' '}
 
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                {Object.values(d.counts).reduce(
+                  (n, x) => n + x,
+                  0
+                )}
 
-                {[
-                  {
-                    title: 'Active Catalog Items',
-                    value: activeItems.length,
-                    icon: ClipboardList
-                  },
-                  {
-                    title: 'Reusable Tool Types',
-                    value: activeTools.length,
-                    icon: Wrench
-                  },
-                  {
-                    title: 'Registered Tools',
-                    value: demo ? '—' : registeredTotal,
-                    icon: Warehouse
-                  },
-                  {
-                    title: 'Consumable Types',
-                    value: activeConsumables.length,
-                    icon: Package
-                  }
-                ].map(stat => (
+                {' '}registered tools
 
-                  <div
-                    key={stat.title}
-                    className={cardClass}
-                  >
+              </p>
 
-                    <div className="flex items-center justify-between gap-3">
+            )}
 
-                      <p className="text-sm text-app-muted">
-                        {stat.title}
-                      </p>
+            {/* FINANCIAL STATISTICS */}
 
-                      <stat.icon
-                        size={20}
-                        className="text-brand-secondary"
-                      />
+            {tab === 'Costs' && (
 
-                    </div>
+              <p>
 
-                    <p className="mt-3 text-3xl font-bold text-app-text">
-                      {stat.value}
-                    </p>
+                Recorded spending
 
-                  </div>
+                {' '}
 
-                ))}
+                {money(
+                  d.assets.reduce(
+                    (n, x) => n + x.spent,
+                    0
+                  )
+                )}
 
-              </div>
+                {' · '}
 
-              {/* QUICK ACCESS */}
+                {d.assets.filter(
+                  x => x.price == null
+                ).length}
 
-              <div className="grid gap-4 md:grid-cols-3">
+                {' '}missing prices
 
-                {([
-                  {
-                    title: 'Physical Equipment',
-                    description:
-                      'Register and manage individual tools.',
-                    icon: Wrench
-                  },
-                  {
-                    title: 'Assignments',
-                    description:
-                      'View employee equipment and holders.',
-                    icon: Users
-                  },
-                  {
-                    title: 'Equipment Box',
-                    description:
-                      'Manage company storage and vehicles.',
-                    icon: Warehouse
-                  }
-                ] as const).map(item => (
+              </p>
+
+            )}
+
+            {/* FILTER BUTTONS */}
+
+            <div className="flex flex-wrap gap-2">
+
+              {['all', ...options].map(k => {
+
+                const count =
+                  tab === 'Transfers'
+
+                    ? d.transfers.filter(
+                        x =>
+                          k === 'all' ||
+                          x.status === k
+                      ).length
+
+                    : tab === 'Maintenance'
+
+                      ? d.cases.filter(
+                          x =>
+                            k === 'all' ||
+                            x.status === k ||
+                            (
+                              k === 'active' &&
+                              ['open', 'in_repair']
+                                .includes(x.status)
+                            )
+                        ).length
+
+                      : null
+
+                return (
 
                   <button
-                    key={item.title}
-                    type="button"
-                    disabled={saving || editorOpen}
-                    onClick={() =>
-                      changeTab(item.title)
+                    key={k}
+                    className={
+                      status === k
+                        ? primary
+                        : btn
                     }
-                    className={`${cardClass} text-left transition hover:border-brand-secondary`}
+                    onClick={() => {
+                      filter(k)
+                      show(20)
+                    }}
                   >
 
-                    <item.icon
-                      size={23}
-                      className="mb-3 text-brand-secondary"
-                    />
+                    {stages[k] ?? k}
 
-                    <p className="font-semibold text-app-text">
-                      {item.title}
-                    </p>
-
-                    <p className="mt-2 text-sm text-app-muted">
-                      {item.description}
-                    </p>
+                    {count != null
+                      ? ' · ' + count
+                      : ''}
 
                   </button>
 
-                ))}
+                )
 
-              </div>
+              })}
 
-              {/* SEARCH AND FILTERS */}
+            </div>
 
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-app-border bg-white p-4">
+            {/* SEARCH */}
 
-                <div className="relative min-w-[180px] flex-1">
+            <input
+              className={field}
+              type="search"
+              placeholder={'Search ' + tab}
+              value={query}
+              onChange={e => {
+                search(e.target.value)
+                show(20)
+              }}
+            />
 
-                  <Search
-                    size={18}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-app-muted"
-                  />
+            {tab === 'Catalog' && (
 
-                  <input
-                    type="search"
-                    aria-label="Search catalog"
-                    placeholder="Search equipment..."
-                    value={search}
-                    onChange={event =>
-                      setSearch(event.target.value)
-                    }
-                    className="w-full rounded-lg border border-app-border bg-app-background py-3 pl-10 pr-4 text-sm outline-none focus:border-brand-secondary"
-                  />
+              <select
+                aria-label="Item type"
+                className={field}
+                value={type}
+                onChange={e => kind(e.target.value)}
+              >
 
-                </div>
+                <option value="all">
+                  All types
+                </option>
 
-                <select
-                  aria-label="Equipment type"
-                  value={typeFilter}
-                  onChange={event =>
-                    setTypeFilter(
-                      event.target.value as
-                        'all' | ItemType
+                <option value="tool">
+                  Tools
+                </option>
+
+                <option value="consumable">
+                  Consumables
+                </option>
+
+              </select>
+
+            )}
+
+            {!(items.length +
+              transfers.length +
+              (
+                tab === 'Costs'
+                  ? assets.length
+                  : cases.length
+              )) && (
+
+              <p>No matching records.</p>
+
+            )}
+
+          </>
+
+        )}
+
+      </div>
+
+      {/* ==================================== */}
+      {/* CATALOG LIST                         */}
+      {/* ==================================== */}
+
+      {d && !id && tab === 'Catalog' &&
+
+        items.map(x => (
+
+          <article
+            key={x.id}
+            className={card}
+          >
+
+            <strong>
+
+              {x.name}
+
+              {' · '}
+
+              {x.isActive ? 'Active' : 'Inactive'}
+
+            </strong>
+
+            <p>{x.description}</p>
+
+            <p>
+
+              {x.type} · {x.unit}
+
+              {' · '}
+
+              {x.requirementCount} requirements
+
+              {' · '}
+
+              {d.counts[x.id] ?? 0} registered
+
+            </p>
+
+            {!demo && (
+
+              <button
+                className={btn}
+                onClick={() => open(x.id)}
+              >
+                Edit
+              </button>
+
+            )}
+
+          </article>
+
+        ))
+
+      }
+
+      {/* ==================================== */}
+      {/* CATALOG EDITOR                       */}
+      {/* ==================================== */}
+
+      {id && tab === 'Catalog' && (
+
+        <form
+          className={card}
+          onSubmit={e => {
+
+            const f = new FormData(e.currentTarget)
+
+            const name =
+              String(f.get('name') ?? '').trim()
+
+            if (!name) {
+
+              e.preventDefault()
+
+              fail('Enter a name.')
+
+              return
+
+            }
+
+            void submit(
+              e,
+              catalog,
+              'save',
+              {
+                p_equipment_id:
+                  item?.id ?? null,
+
+                p_expected_updated_at:
+                  item?.updatedAt ?? null,
+
+                p_name:
+                  name,
+
+                p_description:
+                  String(
+                    f.get('description') ?? ''
+                  ).trim() || null,
+
+                p_default_unit:
+                  String(
+                    f.get('unit') ?? ''
+                  ).trim() || null,
+
+                p_item_type:
+                  protectedItem
+                    ? item?.type
+                    : f.get('type'),
+
+                p_is_active:
+                  protectedItem && item?.isActive
+                    ? true
+                    : f.has('active')
+              }
+            )
+
+          }}
+        >
+
+          <fieldset
+            disabled={busy}
+            className="space-y-3"
+          >
+
+            <label>
+              Name
+
+              <input
+                name="name"
+                className={field}
+                required
+                defaultValue={item?.name}
+              />
+            </label>
+
+            <label>
+              Description
+
+              <textarea
+                name="description"
+                className={field}
+                defaultValue={
+                  item?.description ?? ''
+                }
+              />
+            </label>
+
+            <label>
+              Type
+
+              <select
+                name="type"
+                className={field}
+                disabled={protectedItem}
+                defaultValue={item?.type}
+              >
+
+                <option value="tool">
+                  Tool
+                </option>
+
+                <option value="consumable">
+                  Consumable
+                </option>
+
+              </select>
+            </label>
+
+            <label>
+              Default unit
+
+              <input
+                name="unit"
+                className={field}
+                defaultValue={item?.unit ?? ''}
+              />
+            </label>
+
+            <label className="block">
+
+              <input
+                type="checkbox"
+                name="active"
+                defaultChecked={
+                  item?.isActive ?? true
+                }
+                disabled={
+                  protectedItem && item?.isActive
+                }
+              />
+
+              {' '}Active
+
+            </label>
+
+            {protectedItem && (
+
+              <p>
+                Linked equipment has restricted editing.
+              </p>
+
+            )}
+
+            <button className={primary}>
+              Save equipment
+            </button>
+
+          </fieldset>
+
+        </form>
+
+      )}
+
+      {/* ==================================== */}
+      {/* EMPLOYEE TRANSFERS                   */}
+      {/* ==================================== */}
+
+      {transfers.slice(0, limit).map(x => (
+
+        <article
+          className={card}
+          key={x.id}
+        >
+
+          <strong>
+
+            {x.equipmentName} · {x.assetCode}
+
+            {' · '}
+
+            {x.status}
+
+          </strong>
+
+          <p>
+
+            {x.fromEmployeeName} #{x.fromEmployeeNumber}
+
+            {' → '}
+
+            {x.toEmployeeName} #{x.toEmployeeNumber}
+
+          </p>
+
+          {x.senderNote && (
+            <p>Sender: {x.senderNote}</p>
+          )}
+
+          {x.recipientNote && (
+            <p>Recipient: {x.recipientNote}</p>
+          )}
+
+          <p>
+
+            Sent {date(x.createdAt)}
+
+            {x.resolvedAt &&
+              ' · Resolved ' + date(x.resolvedAt)}
+
+          </p>
+
+          <details>
+
+            <summary>Record IDs</summary>
+
+            {x.id} {x.movementId}
+
+          </details>
+
+        </article>
+
+      ))}
+
+      {transfers.length > limit && (
+
+        <button
+          className={btn}
+          onClick={() => show(n => n + 20)}
+        >
+          Show more
+        </button>
+
+      )}
+
+      {/* ==================================== */}
+      {/* MAINTENANCE QUEUE                    */}
+      {/* ==================================== */}
+
+      {tab === 'Maintenance' && !id &&
+
+        cases.map(x => (
+
+          <article
+            key={x.id}
+            className={card}
+          >
+
+            <strong>
+
+              {x.equipmentName} · {x.assetCode}
+
+              {' · '}
+
+              {stages[x.status]}
+
+            </strong>
+
+            <p>
+
+              {x.reporterName ?? 'Inventory'}
+
+              {' '}
+
+              {x.reporterNumber}
+
+              {' · '}
+
+              {date(x.reportedAt)}
+
+            </p>
+
+            <p>
+              {x.category} · {x.description}
+            </p>
+
+            {x.reserved && (
+
+              <p className="text-amber-800">
+                Active reservation
+              </p>
+
+            )}
+
+            <button
+              className={btn}
+              onClick={() => open(x.id)}
+            >
+              Review case
+            </button>
+
+          </article>
+
+        ))
+
+      }
+
+      {/* ==================================== */}
+      {/* MAINTENANCE REVIEW                   */}
+      {/* ==================================== */}
+
+      {t && tab === 'Maintenance' && (
+
+        <article className={card}>
+
+          <strong>
+
+            {t.equipmentName} · {t.assetCode}
+
+            {' · '}
+
+            {stages[t.status]}
+
+          </strong>
+
+          <p>
+
+            {t.reporterName} {t.reporterNumber}
+
+            {' · '}
+
+            {date(t.reportedAt)}
+
+          </p>
+
+          <p>
+            {t.category} · {t.description}
+          </p>
+
+          {t.reserved && (
+
+            <p>
+              Review the active reservation in Requests.
+            </p>
+
+          )}
+
+          <Photos folder={company + '/' + t.id} />
+
+          {t.status === 'retired' ? (
+
+            <p>
+              See Costs for retirement details.
+            </p>
+
+          ) : t.status === 'cleared' ? (
+
+            <p>
+
+              {date(t.clearedAt)}
+
+              {' · '}
+
+              {t.clearanceNote}
+
+            </p>
+
+          ) : (
+
+            <>
+
+              {t.status === 'open' && (
+
+                <form
+                  onSubmit={e =>
+                    void submit(
+                      e,
+                      maintenance,
+                      'start_repair',
+                      {
+                        p_case_id: id,
+
+                        p_expected_updated_at:
+                          t.updatedAt
+                      }
                     )
                   }
-                  className="rounded-lg border border-app-border bg-white px-3 py-3 text-sm"
                 >
 
-                  <option value="all">
-                    All Equipment
-                  </option>
+                  <button
+                    disabled={busy}
+                    className={btn}
+                  >
+                    Start repair
+                  </button>
 
-                  <option value="tool">
-                    Reusable Tools
-                  </option>
+                </form>
 
-                  <option value="consumable">
-                    Consumables
-                  </option>
+              )}
 
-                </select>
+              <form
+                onSubmit={e => {
 
-                <select
-                  aria-label="Equipment status"
-                  value={statusFilter}
-                  onChange={event =>
-                    setStatusFilter(
-                      event.target.value as
-                        'all' | 'active' | 'inactive'
-                    )
-                  }
-                  className="rounded-lg border border-app-border bg-white px-3 py-3 text-sm"
+                  const f =
+                    new FormData(e.currentTarget)
+
+                  void submit(
+                    e,
+                    maintenance,
+                    'clear',
+                    {
+                      p_case_id: id,
+
+                      p_expected_updated_at:
+                        t.updatedAt,
+
+                      p_condition:
+                        f.get('condition'),
+
+                      p_description:
+                        f.get('note')
+                    },
+
+                    'Return ' +
+                    t.assetCode +
+                    ' to service?'
+                  )
+
+                }}
+              >
+
+                <fieldset
+                  disabled={busy}
+                  className="space-y-3"
                 >
 
-                  <option value="active">
-                    Active
-                  </option>
+                  <select
+                    className={field}
+                    name="condition"
+                    required
+                    aria-label="Inspected condition"
+                  >
 
-                  <option value="inactive">
-                    Inactive
-                  </option>
+                    <option value="">
+                      Inspected condition
+                    </option>
 
-                  <option value="all">
-                    All Statuses
-                  </option>
+                    <option value="good">
+                      Good
+                    </option>
 
-                </select>
+                    <option value="fair">
+                      Fair
+                    </option>
 
-              </div>
+                  </select>
 
-              {/* CATALOG TABLE */}
+                  <textarea
+                    className={field}
+                    name="note"
+                    placeholder="Inspection and repair notes"
+                    required
+                    maxLength={2000}
+                  />
 
-              <section className="overflow-hidden rounded-xl border border-app-border bg-white">
+                  <label className="block">
 
-                <div className="flex items-center justify-between gap-3 border-b border-app-border p-5">
-
-                  <div>
-
-                    <h2 className="text-lg font-semibold text-app-text">
-                      Equipment Catalog
-                    </h2>
-
-                    <p className="mt-1 text-sm text-app-muted">
-                      Equipment types shared across services.
-                    </p>
-
-                  </div>
-
-                  <span className="text-sm text-app-muted">
-                    {filteredItems.length} items
-                  </span>
-
-                </div>
-
-                {filteredItems.length === 0 ? (
-
-                  <div className="py-16 text-center">
-
-                    <Package
-                      size={36}
-                      className="mx-auto mb-4 text-app-muted"
+                    <input
+                      type="checkbox"
+                      required
                     />
 
-                    <p className="font-medium text-app-text">
-                      No equipment found
-                    </p>
+                    {' '}I confirm this tool was inspected
+                    and is safe to use.
 
-                    <p className="mt-2 text-sm text-app-muted">
-                      Add equipment or adjust your filters.
-                    </p>
+                  </label>
 
-                  </div>
+                  <button className={primary}>
+                    Approve return to service
+                  </button>
 
-                ) : (
+                </fieldset>
 
-                  <div className="overflow-x-auto">
-
-                    <table className="w-full text-left text-sm">
-
-                      <thead className="border-b border-app-border bg-app-background text-xs font-semibold uppercase text-app-muted">
-
-                        <tr>
-                          <th className="px-5 py-4">
-                            Equipment
-                          </th>
-
-                          <th className="px-5 py-4">
-                            Type
-                          </th>
-
-                          <th className="px-5 py-4">
-                            Unit
-                          </th>
-
-                          <th className="px-5 py-4">
-                            Registered Tools
-                          </th>
-
-                          <th className="px-5 py-4">
-                            Workflow References
-                          </th>
-
-                          <th className="px-5 py-4">
-                            Status
-                          </th>
-
-                          <th className="px-5 py-4">
-                            Actions
-                          </th>
-                        </tr>
-
-                      </thead>
-
-                      <tbody className="divide-y divide-app-border">
-
-                        {filteredItems.map(item => (
-
-                          <tr
-                            key={item.id}
-                            className="hover:bg-app-background"
-                          >
-
-                            <td className="min-w-[210px] px-5 py-4">
-
-                              <div className="flex items-start gap-3">
-
-                                <div className="rounded-lg bg-app-background p-3 text-brand-secondary">
-
-                                  {item.type === 'tool'
-                                    ? <Wrench size={20} />
-                                    : <Package size={20} />}
-
-                                </div>
-
-                                <div>
-
-                                  <p className="font-semibold text-app-text">
-                                    {item.name}
-                                  </p>
-
-                                  <p className="mt-1 text-xs text-app-muted">
-                                    {item.description || 'No description'}
-                                  </p>
-
-                                </div>
-
-                              </div>
-
-                            </td>
-
-                            <td className="whitespace-nowrap px-5 py-4 text-app-text">
-
-                              {item.type === 'tool'
-                                ? 'Reusable Tool'
-                                : 'Consumable'}
-
-                            </td>
-
-                            <td className="px-5 py-4 text-app-muted">
-
-                              {item.unit || 'Not specified'}
-
-                            </td>
-
-                            <td className="px-5 py-4 font-semibold text-brand-primary">
-
-                              {item.type === 'tool'
-                                ? demo
-                                  ? '—'
-                                  : registeredCounts[item.id] ?? 0
-                                : '—'}
-
-                            </td>
-
-                            <td className="px-5 py-4 text-app-text">
-                              {item.requirementCount}
-                            </td>
-
-                            <td className="px-5 py-4">
-
-                              <span className={`rounded-full px-3 py-1 text-xs font-medium ${
-                                item.isActive
-                                  ? 'bg-green-50 text-green-700'
-                                  : 'bg-slate-100 text-slate-600'
-                              }`}>
-
-                                {item.isActive
-                                  ? 'Active'
-                                  : 'Inactive'}
-
-                              </span>
-
-                            </td>
-
-                            <td className="px-5 py-4">
-
-                              <button
-                                type="button"
-                                disabled={
-                                  demo ||
-                                  saving ||
-                                  editorOpen
-                                }
-                                onClick={() =>
-                                  editEquipment(item)
-                                }
-                                className="inline-flex items-center gap-2 rounded-lg border border-app-border bg-white px-3 py-2 text-xs font-medium text-app-text disabled:opacity-50"
-                              >
-
-                                <Pencil size={14} />
-
-                                Edit
-
-                              </button>
-
-                            </td>
-
-                          </tr>
-
-                        ))}
-
-                      </tbody>
-
-                    </table>
-
-                  </div>
-
-                )}
-
-              </section>
-
-              <div className={cardClass}>
-
-                <p className="text-sm text-app-muted">
-
-                  Catalog items describe equipment types.
-                  Physical Equipment tracks individual tools.
-                  Assignments and Equipment Box track current
-                  custody. Consumable stock quantities will
-                  be managed separately.
-
-                </p>
-
-              </div>
+              </form>
 
             </>
 
           )}
 
+        </article>
+
+      )}
+
+      {/* ==================================== */}
+      {/* FINANCIAL RECORDS                    */}
+      {/* ==================================== */}
+
+      {tab === 'Costs' && !id &&
+
+        assets.map(x => (
+
+          <article
+            className={card}
+            key={x.id}
+          >
+
+            <strong>
+
+              {x.name} · {x.code}
+
+              {x.retired && ' · Retired'}
+
+            </strong>
+
+            <p>
+
+              Purchase {money(x.price)}
+
+              {' · Repairs '}
+
+              {money(x.repairs)}
+
+              {' · Total '}
+
+              {money(x.spent)}
+
+            </p>
+
+            <p>
+              Replacement estimate {money(x.estimate)}
+            </p>
+
+            <button
+              className={btn}
+              onClick={() => open(x.id)}
+            >
+              Manage costs
+            </button>
+
+          </article>
+
+        ))
+
+      }
+
+      {d && asset && (
+
+        <Costs
+          item={asset}
+          data={d}
+          busy={busy}
+          submit={submit}
+        />
+
+      )}
+
+    </section>
+  )
+}
+
+// ==========================================
+// EQUIPMENT COST EDITOR
+// ==========================================
+
+function Costs({
+  item: x,
+  data,
+  busy,
+  submit
+}: {
+  item: Asset
+  data: Data
+  busy: boolean
+
+  submit: (
+    e: FormEvent<HTMLFormElement>,
+    fn: string,
+    action: string,
+    args: Record<string, unknown>,
+    text?: string
+  ) => Promise<void>
+}) {
+
+  const cases = data.cases.filter(
+    c => c.assetId === x.id
+  )
+
+  const replacement = data.assets.find(
+    y => y.id === x.replacement
+  )
+
+  function send(
+    e: FormEvent<HTMLFormElement>,
+    action: string,
+    text = ''
+  ) {
+
+    const f = new FormData(e.currentTarget)
+
+    const get = (k: string) =>
+      String(f.get(k) ?? '').trim() || null
+
+    void submit(
+      e,
+      finance,
+      action,
+      {
+        p_asset_id: x.id,
+        p_version: x.version,
+        p_date: get('date'),
+        p_amount: get('amount'),
+        p_estimate: get('estimate'),
+        p_note: get('note'),
+        p_case_id: get('case'),
+        p_replacement_id: get('replacement')
+      },
+      text
+    )
+
+  }
+
+  return (
+
+    <fieldset
+      disabled={busy}
+      className={card}
+    >
+
+      <strong>
+
+        {x.name} · {x.code}
+
+        {' · Total '}
+
+        {money(x.spent)}
+
+      </strong>
+
+      <p>
+
+        Purchased {x.purchaseDate}
+
+        {' · '}
+
+        {money(x.price)}
+
+        {' · Repairs '}
+
+        {money(x.repairs)}
+
+        {' · Estimate '}
+
+        {money(x.estimate)}
+
+      </p>
+
+      {x.entries.map(k => (
+
+        <p key={k.id}>
+
+          {k.date} · {money(k.amount)}
+
+          {' · '}
+
+          {k.note}
+
+          {' · Case '}
+
+          {k.caseId.slice(0, 8)}
+
+        </p>
+
+      ))}
+
+      {/* RETIRED TOOL */}
+
+      {x.retired ? (
+
+        <>
+
+          <p>
+
+            Retired {date(x.retired)}
+
+            {' · '}
+
+            {x.reason}
+
+          </p>
+
+          {replacement ? (
+
+            <p>
+
+              Replaced by {replacement.name}
+
+              {' '}
+
+              {replacement.code}
+
+              {' · '}
+
+              {money(replacement.price)}
+
+            </p>
+
+          ) : (
+
+            <form
+              onSubmit={e =>
+                send(
+                  e,
+                  'replace',
+                  'Permanently link this replacement?'
+                )
+              }
+            >
+
+              <select
+                name="replacement"
+                className={field}
+                required
+                aria-label="Replacement"
+              >
+
+                <option value="">
+                  Select registered replacement
+                </option>
+
+                {data.assets
+                  .filter(
+                    y =>
+                      !y.retired &&
+                      !data.assets.some(
+                        z => z.replacement === y.id
+                      )
+                  )
+                  .map(y => (
+
+                    <option
+                      key={y.id}
+                      value={y.id}
+                    >
+                      {y.name} · {y.code}
+                    </option>
+
+                  ))}
+
+              </select>
+
+              <button className={btn}>
+                Link replacement
+              </button>
+
+            </form>
+
+          )}
+
+        </>
+
+      ) : (
+
+        <>
+
+          {/* PURCHASE DETAILS */}
+
+          <form
+            className="space-y-3"
+            onSubmit={e => send(e, 'save')}
+          >
+
+            <label>
+
+              Purchase date
+
+              <input
+                className={field}
+                name="date"
+                type="date"
+                defaultValue={x.purchaseDate ?? ''}
+              />
+
+            </label>
+
+            <label>
+
+              Purchase price ($)
+
+              <input
+                className={field}
+                name="amount"
+                type="number"
+                min="0"
+                step=".01"
+                defaultValue={x.price ?? ''}
+              />
+
+            </label>
+
+            <label>
+
+              Replacement estimate ($)
+
+              <input
+                className={field}
+                name="estimate"
+                type="number"
+                min="0"
+                step=".01"
+                defaultValue={x.estimate ?? ''}
+              />
+
+            </label>
+
+            <button className={primary}>
+              Save purchase details
+            </button>
+
+          </form>
+
+          {/* REPAIR EXPENSES */}
+
+          <h3 className="font-bold">
+            Repair expenses
+          </h3>
+
+          {cases.length ? (
+
+            <form
+              className="space-y-2"
+              onSubmit={e =>
+                send(
+                  e,
+                  'expense',
+                  'Record this expense permanently?'
+                )
+              }
+            >
+
+              <select
+                className={field}
+                name="case"
+                required
+                aria-label="Maintenance case"
+              >
+
+                <option value="">
+                  Select case
+                </option>
+
+                {cases.map(c => (
+
+                  <option
+                    key={c.id}
+                    value={c.id}
+                  >
+
+                    {date(c.reportedAt)}
+
+                    {' · '}
+
+                    {c.description.slice(0, 70)}
+
+                  </option>
+
+                ))}
+
+              </select>
+
+              <label>
+
+                Expense date
+
+                <input
+                  className={field}
+                  name="date"
+                  type="date"
+                  required
+                />
+
+              </label>
+
+              <input
+                className={field}
+                name="amount"
+                type="number"
+                min=".01"
+                step=".01"
+                placeholder="Repair cost ($)"
+                required
+              />
+
+              <input
+                className={field}
+                name="note"
+                placeholder="Expense description"
+                maxLength={500}
+                required
+              />
+
+              <button className={btn}>
+                Record expense
+              </button>
+
+            </form>
+
+          ) : (
+
+            <p>No maintenance cases.</p>
+
+          )}
+
+          {/* EQUIPMENT RETIREMENT */}
+
+          <details>
+
+            <summary className="text-red-700">
+              Retire equipment
+            </summary>
+
+            <form
+              onSubmit={e =>
+                send(
+                  e,
+                  'retire',
+                  'Permanently retire ' +
+                  x.code +
+                  ' and close all unresolved cases?'
+                )
+              }
+            >
+
+              <p>
+                Return to storage and save all expenses
+                first. This is permanent.
+              </p>
+
+              <input
+                className={field}
+                name="note"
+                placeholder="Retirement reason"
+                required
+                maxLength={500}
+              />
+
+              <button className={btn}>
+                Retire tool
+              </button>
+
+            </form>
+
+          </details>
+
         </>
 
       )}
 
-      {/* =====================================
-          CATALOG EDITOR
-          ===================================== */}
+    </fieldset>
 
-      {activeTab === 'Catalog' && editorOpen && (
+  )
+}
 
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+// ==========================================
+// PRIVATE DAMAGE PHOTOGRAPH VIEWER
+// ==========================================
 
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="catalog-editor-title"
-            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white shadow-2xl"
-          >
+function Photos({
+  folder
+}: {
+  folder: string
+}) {
 
-            <div className="flex items-center justify-between gap-3 border-b border-app-border p-5">
+  const [photos, set] =
+    useState<string[] | null>(null)
 
-              <div>
+  const [error, fail] = useState('')
 
-                <h2
-                  id="catalog-editor-title"
-                  className="text-xl font-bold text-app-text"
-                >
+  const [rev, reload] = useState(0)
 
-                  {editingItem
-                    ? 'Edit Equipment'
-                    : 'Add Equipment'}
+  const [index, show] = useState(0)
 
-                </h2>
+  useEffect(() => {
 
-                <p className="mt-1 text-sm text-app-muted">
-                  Shared company equipment catalog
-                </p>
+    let live = true
 
-              </div>
+    const urls: string[] = []
 
-              <button
-                type="button"
-                aria-label="Close editor"
-                disabled={saving}
-                onClick={closeEditor}
-                className="rounded-lg p-2 text-app-muted hover:bg-app-background"
-              >
+    async function load() {
 
-                <X size={22} />
+      try {
 
-              </button>
+        const bucket =
+          supabase.storage.from('equipment-damage')
 
-            </div>
+        const files =
+          await bucket.list(folder)
 
-            <form
-              onSubmit={event => {
-                event.preventDefault()
-                void saveEquipment()
-              }}
+        if (files.error) {
+          throw Error(files.error.message)
+        }
+
+        for (const f of files.data ?? []) {
+
+          if (!live) return
+
+          if (!/^[1-6][.]jpg$/.test(f.name)) {
+            continue
+          }
+
+          const r = await bucket.download(
+            folder + '/' + f.name
+          )
+
+          if (!live) return
+
+          if (r.error || !r.data) {
+            throw Error('Photo unavailable.')
+          }
+
+          urls.push(
+            URL.createObjectURL(r.data)
+          )
+
+        }
+
+      } catch (e) {
+
+        if (live) fail(message(e))
+
+      } finally {
+
+        if (live) set([...urls])
+
+      }
+
+    }
+
+    void load()
+
+    return () => {
+
+      live = false
+
+      urls.forEach(
+        u => URL.revokeObjectURL(u)
+      )
+
+    }
+
+  }, [folder, rev])
+
+  return (
+
+    <div className="space-y-2">
+
+      <button
+        className={btn}
+        onClick={() => {
+          set(null)
+          show(0)
+          fail('')
+          reload(n => n + 1)
+        }}
+      >
+        Refresh photos
+      </button>
+
+      {error && (
+        <p role="alert">{error}</p>
+      )}
+
+      {!photos ? (
+
+        <p>Loading photos...</p>
+
+      ) : photos.length ? (
+
+        <>
+
+          <img
+            className="max-h-96 w-full object-contain"
+            src={photos[index]}
+            alt="Damage"
+          />
+
+          {photos.map((url, i) => (
+
+            <button
+              key={url}
+              onClick={() => show(i)}
             >
 
-              <fieldset
-                disabled={saving}
-                className="space-y-5 p-5"
-              >
+              <img
+                className="h-16 w-20 object-cover"
+                src={url}
+                alt={'Photo ' + (i + 1)}
+              />
 
-                {formError && (
+            </button>
 
-                  <div
-                    role="alert"
-                    className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"
-                  >
-                    {formError}
-                  </div>
+          ))}
 
-                )}
+        </>
 
-                <label className={labelClass}>
+      ) : (
 
-                  Equipment Name
-
-                  <input
-                    autoFocus
-                    required
-                    value={form.name}
-                    onChange={event =>
-                      setForm(previous => ({
-                        ...previous,
-                        name: event.target.value
-                      }))
-                    }
-                    className={inputClass}
-                  />
-
-                </label>
-
-                <label className={labelClass}>
-
-                  Equipment Type
-
-                  <select
-                    value={form.type}
-                    disabled={protectedItem}
-                    onChange={event =>
-                      setForm(previous => ({
-                        ...previous,
-                        type:
-                          event.target.value as ItemType
-                      }))
-                    }
-                    className={inputClass}
-                  >
-
-                    <option value="tool">
-                      Reusable Tool
-                    </option>
-
-                    <option value="consumable">
-                      Consumable / Material
-                    </option>
-
-                  </select>
-
-                </label>
-
-                <label className={labelClass}>
-
-                  Default Unit
-
-                  <input
-                    value={form.unit}
-                    onChange={event =>
-                      setForm(previous => ({
-                        ...previous,
-                        unit: event.target.value
-                      }))
-                    }
-                    placeholder="Each, pads, gallons..."
-                    className={inputClass}
-                  />
-
-                </label>
-
-                <label className={labelClass}>
-
-                  Description
-
-                  <textarea
-                    rows={4}
-                    value={form.description}
-                    onChange={event =>
-                      setForm(previous => ({
-                        ...previous,
-                        description: event.target.value
-                      }))
-                    }
-                    className={inputClass}
-                  />
-
-                </label>
-
-                <label className="flex items-center gap-3 rounded-lg border border-app-border p-4 text-sm font-medium text-app-text">
-
-                  <input
-                    type="checkbox"
-                    checked={form.isActive}
-                    disabled={
-                      protectedItem &&
-                      Boolean(editingItem?.isActive)
-                    }
-                    onChange={event =>
-                      setForm(previous => ({
-                        ...previous,
-                        isActive: event.target.checked
-                      }))
-                    }
-                    className="h-4 w-4 accent-brand-secondary"
-                  />
-
-                  Active Equipment
-
-                </label>
-
-                {protectedItem && (
-
-                  <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
-
-                    This catalog item has registered
-                    physical equipment or existing
-                    service workflow references.
-                    Changing its type or deactivating
-                    an active item is restricted to
-                    protect existing records.
-
-                  </div>
-
-                )}
-
-              </fieldset>
-
-              <div className="flex justify-end gap-3 border-t border-app-border p-5">
-
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={closeEditor}
-                  className={secondaryButton}
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  disabled={
-                    saving ||
-                    !form.name.trim()
-                  }
-                  className={primaryButton}
-                >
-
-                  {saving
-                    ? <LoaderCircle
-                        size={17}
-                        className="animate-spin"
-                      />
-                    : <Save size={17} />}
-
-                  {saving
-                    ? 'Saving...'
-                    : 'Save Equipment'}
-
-                </button>
-
-              </div>
-
-            </form>
-
-          </section>
-
-        </div>
+        !error && <p>No photos uploaded.</p>
 
       )}
 
     </div>
 
   )
+}
 
+// ==========================================
+// EQUIPMENT MOVEMENT HISTORY
+// ==========================================
+
+function History({
+  company
+}: {
+  company: string
+}) {
+
+  const [query, search] = useState('')
+
+  const [type, kind] = useState('')
+
+  const [asset, focus] =
+    useState<Move | null>(null)
+
+  const [rows, set] =
+    useState<Move[]>([])
+
+  const [more, next] = useState(false)
+
+  const [loading, wait] = useState(true)
+
+  const [error, fail] = useState('')
+
+  const [rev, reload] = useState(0)
+
+  const [cursor, page] =
+    useState<Move | null>(null)
+
+  function reset() {
+
+    page(null)
+
+    set([])
+
+    next(false)
+
+    wait(true)
+
+    fail('')
+
+    reload(n => n + 1)
+
+  }
+
+  // ========================================
+  // LOAD MOVEMENTS
+  // ========================================
+
+  useEffect(() => {
+
+    let live = true
+
+    async function load() {
+
+      try {
+
+        const r = await call(
+          company,
+          'equipment_movement_history_044',
+          {
+            p_search:
+              query.trim() || null,
+
+            p_type:
+              type || null,
+
+            p_asset_id:
+              asset?.asset_id ?? null,
+
+            p_before_time:
+              cursor?.performed_at ?? null,
+
+            p_before_id:
+              cursor?.id ?? null,
+
+            p_limit:
+              50
+          }
+        )
+
+        const batch =
+          list<Move>(r.movements)
+
+        if (
+          asset &&
+          batch.some(
+            m => m.asset_id !== asset.asset_id
+          )
+        ) {
+          throw Error('Unexpected asset.')
+        }
+
+        if (live) {
+
+          set(old =>
+            cursor
+              ? [...old, ...batch]
+              : batch
+          )
+
+          next(!!r.hasMore)
+
+          fail('')
+
+        }
+
+      } catch (e) {
+
+        if (live) fail(message(e))
+
+      } finally {
+
+        if (live) wait(false)
+
+      }
+
+    }
+
+    const timer =
+      window.setTimeout(load, 250)
+
+    return () => {
+
+      live = false
+
+      window.clearTimeout(timer)
+
+    }
+
+  }, [
+    company,
+    asset,
+    query,
+    type,
+    cursor,
+    rev
+  ])
+
+  function select(x: Move | null) {
+
+    focus(x)
+
+    kind('')
+
+    search('')
+
+    reset()
+
+    window.scrollTo({
+      top: 0,
+      behavior: 'smooth'
+    })
+
+  }
+
+  // ========================================
+  // HISTORY INTERFACE
+  // ========================================
+
+  return (
+
+    <section className="space-y-3">
+
+      <div className={card}>
+
+        <h2 className="font-bold">
+
+          Movement history
+
+          {asset &&
+            ' · ' + asset.tool + ' ' + asset.asset_code}
+
+        </h2>
+
+        <input
+          type="search"
+          className={field}
+          placeholder="Search equipment, employee or location"
+          value={query}
+          onChange={e => {
+            search(e.target.value)
+            reset()
+          }}
+        />
+
+        <select
+          className={field}
+          value={type}
+          aria-label="Movement type"
+          onChange={e => {
+            kind(e.target.value)
+            reset()
+          }}
+        >
+
+          <option value="">
+            All movements
+          </option>
+
+          {Object.entries(kinds).map(
+
+            ([k, v]) => (
+
+              <option
+                key={k}
+                value={k}
+              >
+                {v}
+              </option>
+
+            )
+
+          )}
+
+        </select>
+
+        <button
+          className={btn}
+          onClick={() => select(null)}
+        >
+          Clear filters
+        </button>
+
+        <button
+          className={btn}
+          onClick={reset}
+        >
+          Refresh
+        </button>
+
+      </div>
+
+      {/* MOVEMENT RECORDS */}
+
+      {rows.map(m => (
+
+        <article
+          className={card}
+          key={m.id}
+        >
+
+          <strong>
+
+            {m.tool} · {m.asset_code}
+
+            {' · '}
+
+            {kinds[m.movement_type] ??
+              m.movement_type}
+
+          </strong>
+
+          <p>
+
+            {date(m.performed_at)}
+
+            {' · '}
+
+            {m.origin} → {m.destination}
+
+          </p>
+
+          <p>{m.reason}</p>
+
+          {m.serial_number && (
+
+            <p>
+              Serial {m.serial_number}
+            </p>
+
+          )}
+
+          {!asset && (
+
+            <button
+              className={btn}
+              onClick={() => select(m)}
+            >
+
+              View full tool history
+
+            </button>
+
+          )}
+
+          <details>
+
+            <summary>Audit details</summary>
+
+            <p>Movement {m.id}</p>
+
+            <p>Asset {m.asset_id}</p>
+
+            {m.performed_by && (
+
+              <p>User {m.performed_by}</p>
+
+            )}
+
+            {m.transfer_id && (
+
+              <p>Transfer {m.transfer_id}</p>
+
+            )}
+
+          </details>
+
+        </article>
+
+      ))}
+
+      {/* PAGINATION */}
+
+      {loading ? (
+
+        <p>Loading...</p>
+
+      ) : error ? (
+
+        <p role="alert">
+
+          {error}
+
+          <button
+            className={btn}
+            onClick={() => {
+              wait(true)
+              reload(n => n + 1)
+            }}
+          >
+            Retry
+          </button>
+
+        </p>
+
+      ) : !rows.length ? (
+
+        <p>No matching movements.</p>
+
+      ) : (
+
+        more && (
+
+          <button
+            className={btn}
+            onClick={() => {
+              wait(true)
+              page(rows[rows.length - 1])
+            }}
+          >
+
+            Load older movements
+
+          </button>
+
+        )
+
+      )}
+
+    </section>
+
+  )
 }

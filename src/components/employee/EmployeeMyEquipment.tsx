@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { useEffect, useState } from 'react'
 
 import {
@@ -873,7 +874,14 @@ function Equipment({
   // NAVIGATION STATE
   // ========================================
 
-  const [requests, showRequests] =
+  const [target, setTarget] =
+    useState<Tool | null>(null)
+
+  const [issue, setIssue] =
+    useState<Tool | null>(null)
+
+  
+const [requests, showRequests] =
     useState(false)
 
   const [opened, setOpened] =
@@ -974,7 +982,7 @@ function Equipment({
 
         if (active) {
 
-          setData(response)
+          fail(''); setData(response)
 
         }
 
@@ -1012,7 +1020,51 @@ function Equipment({
   // REFRESH EQUIPMENT
   // ========================================
 
+  useEffect(() => {
+
+    if (
+      demo ||
+      requests ||
+      operation ||
+      target
+    ) return
+
+    function sync() {
+
+      if (!document.hidden) {
+        reload(n => n + 1)
+      }
+
+    }
+
+    const id = window.setInterval(
+      sync,
+      30000
+    )
+
+    window.addEventListener('focus', sync)
+
+    return () => {
+
+      window.clearInterval(id)
+
+      window.removeEventListener(
+        'focus',
+        sync
+      )
+
+    }
+
+  }, [
+    demo,
+    requests,
+    operation,
+    target
+  ])
+
   function refresh(message = '') {
+
+    setTarget(null)
 
     setNotice(message)
 
@@ -1130,7 +1182,47 @@ function Equipment({
 
     <div className="space-y-5 text-app-text">
 
-      {/* PAGE HEADER */}
+      
+      {!demo && issue && (
+
+        <IssueForm045
+
+          companyId={companyId}
+
+          tool={issue}
+
+          close={() => setIssue(null)}
+
+          saved={() => {
+
+            setIssue(null)
+
+            setSearch('')
+
+            setFilter('')
+
+            refresh(
+
+              'Issue reported. The tool is out of service and remains assigned to you.'
+
+            )
+
+            window.scrollTo({
+
+              top: 0,
+
+              behavior: 'smooth'
+
+            })
+
+          }}
+
+        />
+
+      )}
+
+      
+{/* PAGE HEADER */}
 
       <header className="flex items-center justify-between">
 
@@ -1609,7 +1701,40 @@ function Equipment({
 
   )}
 
-  {/* EQUIPMENT ACTIONS */}
+  
+              {!demo && (
+
+                <TransferCenter
+
+                  key={target?.id ?? 'inbox'}
+
+                  companyId={companyId}
+
+                  target={target}
+
+                  close={() => setTarget(null)}
+
+                  saved={refresh}
+
+                />
+
+              )}
+
+              
+              {!demo && (
+
+                <MyReports045
+
+                  companyId={companyId}
+
+                  revision={revision}
+
+                />
+
+              )}
+
+              
+{/* EQUIPMENT ACTIONS */}
 
               {!demo && (
 
@@ -1839,7 +1964,77 @@ function Equipment({
 
                   </button>
 
-                  {expanded === tool.id && (
+                  
+                  {!demo &&
+                    ['new', 'good', 'fair'].includes(
+                      tool.condition
+                    ) && (
+
+                    <button
+
+                      type="button"
+
+                      className={button + ' w-full'}
+
+                      onClick={() => {
+
+                        setTarget(tool)
+
+                        setNotice('')
+
+                        document
+                          .getElementById('transfers')
+                          ?.scrollIntoView({
+                            behavior: 'smooth'
+                          })
+
+                      }}
+
+                    >
+
+                      Transfer {tool.assetCode}
+
+                    </button>
+
+                  )}
+
+                  
+                  {!demo && (
+
+                    <button
+
+                      type="button"
+
+                      className={
+
+                        button + ' w-full text-red-700'
+
+                      }
+
+                      aria-label={
+
+                        'Report issue with ' +
+
+                        tool.equipmentName +
+
+                        ' ' +
+
+                        tool.assetCode
+
+                      }
+
+                      onClick={() => setIssue(tool)}
+
+                    >
+
+                      Report Issue
+
+                    </button>
+
+                  )}
+
+                  
+{expanded === tool.id && (
 
                     <div className="space-y-3 border-t border-app-border pt-4">
 
@@ -1959,6 +2154,2566 @@ function Equipment({
       )}
 
     </div>
+
+  )
+
+}
+
+// ==========================================
+// 49.8H.3 EMPLOYEE EQUIPMENT TRANSFERS
+// ==========================================
+
+type Recipient = {
+
+  employeeId: string
+
+  employeeName: string
+
+  employeeNumber: string | null
+
+}
+
+type Handoff = {
+
+  id: string
+
+  assetId: string
+
+  equipmentName: string
+
+  assetCode: string
+
+  condition: Condition
+
+  fromEmployeeName: string
+
+  fromEmployeeNumber: string | null
+
+  toEmployeeName: string
+
+  toEmployeeNumber: string | null
+
+  senderNote: string | null
+
+  recipientNote: string | null
+
+  createdAt: string
+
+  resolvedAt: string | null
+
+  direction: 'incoming' | 'outgoing'
+
+  status:
+    | 'pending'
+    | 'accepted'
+    | 'declined'
+    | 'cancelled'
+    | 'invalidated'
+
+}
+
+type Inbox = {
+
+  companyId: string
+
+  employeeId: string
+
+  employees: Recipient[]
+
+  transfers: Handoff[]
+
+}
+
+type Decision =
+  | 'accept'
+  | 'decline'
+  | 'cancel'
+
+const transferRpc =
+  'employee_equipment_transfers_043'
+
+// ==========================================
+// TRANSFER CENTER
+// ==========================================
+
+function TransferCenter({
+
+  companyId,
+
+  target,
+
+  close,
+
+  saved
+
+}: {
+
+  companyId: string
+
+  target: Tool | null
+
+  close: () => void
+
+  saved: (notice: string) => void
+
+}) {
+
+  const [box, setBox] =
+    useState<Inbox | null>(null)
+
+  const [error, setError] =
+    useState('')
+
+  const [retry, setRetry] =
+    useState(0)
+
+  const [busy, setBusy] =
+    useState(false)
+
+  const [failure, setFailure] =
+    useState('')
+
+  const [search, setSearch] =
+    useState('')
+
+  const [to, setTo] =
+    useState('')
+
+  const [note, setNote] =
+    useState('')
+
+  const [reply, setReply] =
+    useState<Record<string, string>>({})
+
+  const [received, setReceived] =
+    useState<Record<string, boolean>>({})
+
+  // ========================================
+  // LOAD TRANSFERS
+  // ========================================
+
+  useEffect(() => {
+
+    if (busy) return
+
+    let live = true
+
+    let reading = false
+
+    async function load() {
+
+      if (reading || document.hidden) {
+        return
+      }
+
+      reading = true
+
+      try {
+
+        const r = await supabase.rpc(
+
+          transferRpc,
+
+          {
+
+            p_company_id: companyId,
+
+            p_action: 'read'
+
+          }
+
+        )
+
+        if (r.error) {
+
+          throw new Error(r.error.message)
+
+        }
+
+        const next = r.data as Inbox
+
+        if (
+
+          next?.companyId !== companyId ||
+
+          !next.employeeId ||
+
+          !Array.isArray(next.employees) ||
+
+          !Array.isArray(next.transfers)
+
+        ) {
+
+          throw new Error(
+            'Unable to verify transfers.'
+          )
+
+        }
+
+        if (live) {
+
+          setBox(next)
+
+          setError('')
+
+        }
+
+      } catch (e) {
+
+        if (live) {
+
+          setError(
+
+            e instanceof Error
+
+              ? e.message
+
+              : 'Refresh transfers.'
+
+          )
+
+        }
+
+      } finally {
+
+        reading = false
+
+      }
+
+    }
+
+    void load()
+
+    const timer = window.setInterval(
+
+      load,
+
+      30000
+
+    )
+
+    window.addEventListener(
+      'focus',
+      load
+    )
+
+    document.addEventListener(
+      'visibilitychange',
+      load
+    )
+
+    return () => {
+
+      live = false
+
+      window.clearInterval(timer)
+
+      window.removeEventListener(
+        'focus',
+        load
+      )
+
+      document.removeEventListener(
+        'visibilitychange',
+        load
+      )
+
+    }
+
+  }, [
+
+    companyId,
+
+    busy,
+
+    retry
+
+  ])
+
+  // ========================================
+  // ORGANIZE TRANSFERS
+  // ========================================
+
+  const all =
+    box?.transfers ?? []
+
+  const pending =
+    all.filter(
+
+      t => t.status === 'pending'
+
+    )
+
+  const incoming =
+    pending.filter(
+
+      t => t.direction === 'incoming'
+
+    )
+
+  const outgoing =
+    pending.filter(
+
+      t => t.direction === 'outgoing'
+
+    )
+
+  const history =
+    all.filter(
+
+      t => t.status !== 'pending'
+
+    )
+
+  const existing =
+    outgoing.find(
+
+      t => t.assetId === target?.id
+
+    )
+
+  // ========================================
+  // EMPLOYEE SEARCH
+  // ========================================
+
+  const people =
+    (box?.employees ?? []).filter(
+
+      e =>
+
+        (
+
+          e.employeeName +
+
+          ' #' +
+
+          (e.employeeNumber ?? '')
+
+        )
+
+          .toLowerCase()
+
+          .includes(
+
+            search.trim().toLowerCase()
+
+          )
+
+    )
+
+  // ========================================
+  // PROCESS TRANSFER ACTION
+  // ========================================
+
+  async function act(
+
+    action: Decision | 'send',
+
+    t?: Handoff
+
+  ) {
+
+    if (busy || error || !box) return
+
+    const sending =
+      action === 'send'
+
+    if (
+
+      sending &&
+
+      (
+
+        !target ||
+
+        existing ||
+
+        !people.some(
+
+          e => e.employeeId === to
+
+        )
+
+      )
+
+    ) return
+
+    if (!sending && !t) return
+
+    if (
+
+      action === 'accept' &&
+
+      (!t || !received[t.id])
+
+    ) return
+
+    if (
+
+      action === 'cancel' &&
+
+      !window.confirm(
+        'Cancel this transfer?'
+      )
+
+    ) return
+
+    if (
+
+      action === 'decline' &&
+
+      !window.confirm(
+        'Decline this transfer?'
+      )
+
+    ) return
+
+    setBusy(true)
+
+    setFailure('')
+
+    try {
+
+      const r = await supabase.rpc(
+
+        transferRpc,
+
+        {
+
+          p_company_id: companyId,
+
+          p_action: action,
+
+          p_asset_id:
+
+            sending
+              ? target?.id
+              : null,
+
+          p_expected_updated_at:
+
+            sending
+              ? target?.updatedAt
+              : null,
+
+          p_to_employee_id:
+
+            sending
+              ? to
+              : null,
+
+          p_transfer_id:
+
+            t?.id ?? null,
+
+          p_confirmed:
+
+            action === 'accept',
+
+          p_note:
+
+            (t ? reply[t.id] : note)
+              ?.trim() || null
+
+        }
+
+      )
+
+      if (r.error) {
+
+        throw new Error(r.error.message)
+
+      }
+
+      if (
+
+        !r.data?.savedId ||
+
+        r.data.action !== action ||
+
+        r.data.companyId !== companyId
+
+      ) {
+
+        throw new Error(
+
+          'Refresh My Equipment to verify the transfer.'
+
+        )
+
+      }
+
+      saved({
+
+        send:
+          'Transfer sent. You remain responsible until acceptance.',
+
+        accept:
+          'Transfer accepted. The tool is now assigned to you.',
+
+        decline:
+          'Transfer declined. The sender keeps the tool.',
+
+        cancel:
+          'Transfer cancelled. You still hold the tool.'
+
+      }[action])
+
+    } catch (e) {
+
+      setFailure(
+
+        e instanceof Error
+
+          ? e.message
+
+          : 'Refresh to verify the transfer.'
+
+      )
+
+    } finally {
+
+      setBusy(false)
+
+    }
+
+  }
+
+  // ========================================
+  // INDIVIDUAL TRANSFER CARD
+  // ========================================
+
+  function card(t: Handoff) {
+
+    const inbound =
+      t.direction === 'incoming'
+
+    return (
+
+      <article
+
+        key={t.id}
+
+        className="space-y-2 rounded-lg border border-app-border p-3 text-sm"
+
+      >
+
+        <strong>
+
+          {t.equipmentName}
+
+          {' ? '}
+
+          {t.assetCode}
+
+        </strong>
+
+        <p>
+
+          {inbound
+
+            ? 'From ' +
+              t.fromEmployeeName +
+              ' #' +
+              t.fromEmployeeNumber
+
+            : 'To ' +
+              t.toEmployeeName +
+              ' #' +
+              t.toEmployeeNumber}
+
+        </p>
+
+        <p className="capitalize text-app-muted">
+
+          {t.status}
+
+          {' ? '}
+
+          {new Date(
+
+            t.resolvedAt ?? t.createdAt
+
+          ).toLocaleString(
+
+            'en-US',
+
+            {
+
+              timeZone:
+                companyConfig.settings.timezone
+
+            }
+
+          )}
+
+        </p>
+
+        {/* TRANSFER NOTES */}
+
+        {t.senderNote && (
+
+          <p className="break-words">
+
+            Sender: {t.senderNote}
+
+          </p>
+
+        )}
+
+        {t.recipientNote && (
+
+          <p className="break-words">
+
+            Recipient: {t.recipientNote}
+
+          </p>
+
+        )}
+
+        {/* PENDING TRANSFER */}
+
+        {t.status === 'pending' && (
+
+          inbound ? (
+
+            <>
+
+              <p>
+
+                Condition: {labels[t.condition]}
+
+              </p>
+
+              <textarea
+
+                className={field}
+
+                aria-label="Reply"
+
+                placeholder="Optional reply"
+
+                maxLength={500}
+
+                value={reply[t.id] ?? ''}
+
+                onChange={e =>
+
+                  setReply({
+
+                    ...reply,
+
+                    [t.id]: e.target.value
+
+                  })
+
+                }
+
+              />
+
+              {/* PHYSICAL RECEIPT */}
+
+              <label className="flex items-center gap-2 py-2">
+
+                <input
+
+                  type="checkbox"
+
+                  checked={!!received[t.id]}
+
+                  onChange={e =>
+
+                    setReceived({
+
+                      ...received,
+
+                      [t.id]: e.target.checked
+
+                    })
+
+                  }
+
+                />
+
+                I physically received{' '}
+
+                {t.equipmentName}
+
+                {' '}
+
+                {t.assetCode}.
+
+              </label>
+
+              {/* ACCEPT OR DECLINE */}
+
+              <div className="flex gap-2">
+
+                <button
+
+                  type="button"
+
+                  className={primary}
+
+                  disabled={!received[t.id]}
+
+                  onClick={() =>
+
+                    void act('accept', t)
+
+                  }
+
+                >
+
+                  Accept
+
+                </button>
+
+                <button
+
+                  type="button"
+
+                  className={button}
+
+                  onClick={() =>
+
+                    void act('decline', t)
+
+                  }
+
+                >
+
+                  Decline
+
+                </button>
+
+              </div>
+
+            </>
+
+          ) : (
+
+            <button
+
+              type="button"
+
+              className={button}
+
+              onClick={() =>
+
+                void act('cancel', t)
+
+              }
+
+            >
+
+              Cancel transfer
+
+            </button>
+
+          )
+
+        )}
+
+      </article>
+
+    )
+
+  }
+
+  // ========================================
+  // TRANSFER CENTER INTERFACE
+  // ========================================
+
+  return (
+
+    <section
+
+      id="transfers"
+
+      className={panel + ' scroll-mt-24'}
+
+    >
+
+      {/* HEADER */}
+
+      <h3 className="font-bold">
+
+        Equipment Transfers
+
+        {box && !error && (
+
+          <span className="ml-2 rounded-full bg-blue-50 px-2 py-1 text-sm text-blue-800">
+
+            {incoming.length} incoming
+
+          </span>
+
+        )}
+
+      </h3>
+
+      {/* ACTION ERROR */}
+
+      {failure && (
+
+        <p
+
+          role="alert"
+
+          className="text-red-700"
+
+        >
+
+          {failure}
+
+        </p>
+
+      )}
+
+      {/* LOAD ERROR */}
+
+      {error ? (
+
+        <div role="alert">
+
+          {error}
+
+          <button
+
+            type="button"
+
+            className={button}
+
+            onClick={() =>
+
+              setRetry(n => n + 1)
+
+            }
+
+          >
+
+            Retry
+
+          </button>
+
+        </div>
+
+      ) : !box ? (
+
+        <p>
+
+          Checking transfers?
+
+        </p>
+
+      ) : (
+
+        <fieldset
+
+          disabled={busy}
+
+          className="min-w-0 space-y-3"
+
+        >
+
+          {/* SEND TRANSFER */}
+
+          {target && (
+
+            <div className="space-y-3 rounded-lg bg-app-background p-3">
+
+              <strong>
+
+                Transfer {target.equipmentName}
+
+                {' ? '}
+
+                {target.assetCode}
+
+              </strong>
+
+              {existing ? (
+
+                <p>
+
+                  Already sent to{' '}
+
+                  {existing.toEmployeeName}.
+
+                </p>
+
+              ) : (
+
+                <>
+
+                  {/* EMPLOYEE SEARCH */}
+
+                  <input
+
+                    className={field}
+
+                    placeholder="Search name or employee number"
+
+                    aria-label="Find employee"
+
+                    value={search}
+
+                    onChange={e => {
+
+                      setSearch(e.target.value)
+
+                      setTo('')
+
+                    }}
+
+                  />
+
+                  {/* EMPLOYEE SELECTION */}
+
+                  <select
+
+                    className={field}
+
+                    aria-label="Recipient"
+
+                    value={to}
+
+                    onChange={e =>
+
+                      setTo(e.target.value)
+
+                    }
+
+                  >
+
+                    <option value="">
+
+                      {people.length
+
+                        ? 'Select employee'
+
+                        : 'No matching employees'}
+
+                    </option>
+
+                    {people.map(e => (
+
+                      <option
+
+                        key={e.employeeId}
+
+                        value={e.employeeId}
+
+                      >
+
+                        {e.employeeName}
+
+                        {' #'}
+
+                        {e.employeeNumber}
+
+                      </option>
+
+                    ))}
+
+                  </select>
+
+                  {/* HANDOFF NOTE */}
+
+                  <textarea
+
+                    className={field}
+
+                    maxLength={500}
+
+                    placeholder="Optional handoff note"
+
+                    aria-label="Handoff note"
+
+                    value={note}
+
+                    onChange={e =>
+
+                      setNote(e.target.value)
+
+                    }
+
+                  />
+
+                  <p className="text-sm">
+
+                    You remain responsible until
+                    the recipient accepts.
+
+                  </p>
+
+                  {/* SEND BUTTON */}
+
+                  <button
+
+                    type="button"
+
+                    className={primary}
+
+                    disabled={
+
+                      !people.some(
+
+                        e => e.employeeId === to
+
+                      )
+
+                    }
+
+                    onClick={() =>
+
+                      void act('send')
+
+                    }
+
+                  >
+
+                    Send transfer
+
+                  </button>
+
+                </>
+
+              )}
+
+              <button
+
+                type="button"
+
+                className={button}
+
+                onClick={close}
+
+              >
+
+                Close
+
+              </button>
+
+            </div>
+
+          )}
+
+          {/* SAVING */}
+
+          {busy && (
+
+            <p role="status">
+
+              Saving transfer?
+
+            </p>
+
+          )}
+
+          {/* INCOMING TRANSFERS */}
+
+          {incoming.map(card)}
+
+          {/* OUTGOING TRANSFERS */}
+
+          {outgoing.length > 0 && (
+
+            <h4 className="font-semibold">
+
+              Outgoing ({outgoing.length})
+
+            </h4>
+
+          )}
+
+          {outgoing.map(card)}
+
+          {/* EMPTY STATE */}
+
+          {!target && !pending.length && (
+
+            <p className="text-sm text-app-muted">
+
+              Select Transfer on an assigned
+              tool to begin.
+
+            </p>
+
+          )}
+
+          {/* TRANSFER HISTORY */}
+
+          <details className="space-y-2">
+
+            <summary className="cursor-pointer font-semibold">
+
+              Transfer history ({history.length})
+
+            </summary>
+
+            {history.map(card)}
+
+          </details>
+
+        </fieldset>
+
+      )}
+
+    </section>
+
+  )
+
+}
+
+
+// ==========================================
+// 49.8J.3 EMPLOYEE DAMAGE REPORTING
+// ==========================================
+
+const categories045 = {
+
+  mechanical:
+    'Mechanical failure',
+
+  electrical:
+    'Electrical issue',
+
+  physical:
+    'Physical damage',
+
+  missing_parts:
+    'Missing parts',
+
+  performance:
+    'Poor performance',
+
+  safety:
+    'Safety concern',
+
+  other:
+    'Other'
+
+}
+
+// ==========================================
+// REPORT TYPES
+// ==========================================
+
+type Report045 = {
+
+  id: string
+
+  equipmentName: string
+
+  assetCode: string
+
+  category: keyof typeof categories045
+
+  description: string
+
+  status:
+    | 'open'
+    | 'in_repair'
+    | 'cleared' | 'retired'
+
+  reportedAt: string
+
+}
+
+// ==========================================
+// EMPLOYEE ISSUE REPORT HISTORY
+// ==========================================
+
+function MyReports045({
+
+  companyId,
+
+  revision
+
+}: {
+
+  companyId: string
+
+  revision: number
+
+}) {
+
+  const [reports, setReports] =
+    useState<Report045[]>([])
+
+  const [error, setError] =
+    useState('')
+
+  const [ready, setReady] =
+    useState(false)
+
+  // ========================================
+  // LOAD EMPLOYEE REPORTS
+  // ========================================
+
+  useEffect(() => {
+
+    let live = true
+
+    async function read() {
+
+      try {
+
+        const {
+
+          data,
+
+          error
+
+        } = await supabase.rpc(
+
+          'equipment_maintenance_045',
+
+          {
+
+            p_company_id: companyId,
+
+            p_action: 'read'
+
+          }
+
+        )
+
+        if (error) {
+
+          throw new Error(error.message)
+
+        }
+
+        // Verify employee response.
+
+        if (
+
+          data?.companyId !== companyId ||
+
+          data.role !== 'employee' ||
+
+          !data.employeeId ||
+
+          !Array.isArray(data.cases)
+
+        ) {
+
+          throw new Error(
+
+            'Unable to verify maintenance reports.'
+
+          )
+
+        }
+
+        if (live) {
+
+          setReports(data.cases)
+
+          setError('')
+
+          setReady(true)
+
+        }
+
+      } catch (e) {
+
+        if (live) {
+
+          setError(
+
+            e instanceof Error
+
+              ? e.message
+
+              : 'Reports unavailable.'
+
+          )
+
+        }
+
+      }
+
+    }
+
+    void read()
+
+    return () => {
+
+      live = false
+
+    }
+
+  }, [
+
+    companyId,
+
+    revision
+
+  ])
+
+  // ========================================
+  // REPORT ERROR
+  // ========================================
+
+  if (error) {
+
+    return (
+
+      <p
+
+        role="alert"
+
+        className="text-sm text-red-700"
+
+      >
+
+        My reports unavailable.
+
+        {' '}
+
+        {error}
+
+        {' '}
+
+        Refresh My Equipment to retry.
+
+      </p>
+
+    )
+
+  }
+
+  // Hide section until reports exist.
+
+  if (!ready || !reports.length) {
+
+    return null
+
+  }
+
+  const count = reports.filter(
+
+    r => r.status !== 'cleared' && r.status !== 'retired'
+
+  ).length
+
+  // ========================================
+  // REPORT HISTORY INTERFACE
+  // ========================================
+
+  return (
+
+    <details className={panel}>
+
+      <summary className="cursor-pointer font-semibold">
+
+        My issue reports ? {count} active
+
+      </summary>
+
+      {reports.map(r => (
+
+        <article
+
+          key={r.id}
+
+          className="space-y-2 border-t border-app-border pt-3 text-sm"
+
+        >
+
+          {/* EQUIPMENT IDENTIFICATION */}
+
+          <strong>
+
+            {r.equipmentName}
+
+            {' ? '}
+
+            {r.assetCode}
+
+          </strong>
+
+          {/* MAINTENANCE STATUS */}
+
+          <p
+
+            className={
+
+              r.status === 'cleared'
+
+                ? 'text-green-700'
+
+                : 'text-amber-800'
+
+            }
+
+          >
+
+            {{
+
+              open: 'Awaiting review',
+
+              in_repair: 'In repair',
+
+              cleared: 'Cleared', retired: 'Retired'
+
+            }[r.status]}
+
+            {' ? '}
+
+            {categories045[r.category]}
+
+          </p>
+
+          {/* ORIGINAL DAMAGE DESCRIPTION */}
+
+          <p className="whitespace-pre-wrap break-words">
+
+            {r.description}
+
+          </p>
+
+          {/* REPORT DATE */}
+
+          <p className="text-xs text-app-muted">
+
+            {new Date(
+
+              r.reportedAt
+
+            ).toLocaleString(
+
+              'en-US',
+
+              {
+
+                timeZone:
+
+                  companyConfig.settings.timezone
+
+              }
+
+            )}
+
+          </p>
+
+        </article>
+
+      ))}
+
+    </details>
+
+  )
+
+}
+
+// ==========================================
+// REPORT DAMAGE FORM
+// ==========================================
+
+function IssueForm045({
+
+  companyId,
+
+  tool,
+
+  close,
+
+  saved
+
+}: {
+
+  companyId: string
+
+  tool: Tool
+
+  close: () => void
+
+  saved: () => void
+
+}) {
+
+  const [category, setCategory] =
+    useState('')
+
+  const [description, setDescription] =
+    useState('')
+
+  const [busy, setBusy] =
+    useState(false)
+
+  const [error, setError] =
+    useState('')
+
+  // ========================================
+  // OPEN REPORT DIALOG
+  // ========================================
+
+  useEffect(() => {
+
+    const dialog = document.getElementById(
+
+      'issue-045'
+
+    ) as HTMLDialogElement
+
+    dialog.showModal()
+
+    return () => dialog.close()
+
+  }, [])
+
+  // ========================================
+  // SUBMIT DAMAGE REPORT
+  // ========================================
+
+  
+  const [photos, setPhotos] =
+    useState<File[]>([])
+
+  const [caseId, setCaseId] =
+    useState('')
+
+  const [done, setDone] =
+    useState(0)
+
+  async function upload(id: string) {
+
+    setBusy(true)
+
+    setError('')
+
+    try {
+
+      for (
+
+        let i = done;
+
+        i < photos.length;
+
+        i++
+
+      ) {
+
+        const image =
+          await jpeg046(photos[i])
+
+        const result =
+          await supabase.storage
+
+            .from('equipment-damage')
+
+            .upload(
+
+              companyId +
+
+              '/' +
+
+              id +
+
+              '/' +
+
+              (i + 1) +
+
+              '.jpg',
+
+              image,
+
+              {
+
+                contentType: 'image/jpeg',
+
+                upsert: false
+
+              }
+
+            )
+
+        if (result.error) {
+
+          throw new Error(
+
+            result.error.message
+
+          )
+
+        }
+
+        setDone(i + 1)
+
+      }
+
+      saved()
+
+    } catch (e) {
+
+      setError(
+
+        e instanceof Error
+
+          ? e.message
+
+          : 'Upload failed.'
+
+      )
+
+      setBusy(false)
+
+    }
+
+  }
+
+  async function submit() {
+
+    if (caseId || busy) return
+
+    if (
+
+      busy ||
+
+      !category ||
+
+      !description.trim()
+
+    ) return
+
+    // Verify current equipment version.
+
+    if (!tool.updatedAt) {
+
+      setError(
+
+        'Close this form and refresh My Equipment.'
+
+      )
+
+      return
+
+    }
+
+    setBusy(true)
+
+    setError('')
+
+    try {
+
+      const result = await supabase.rpc(
+
+        'equipment_maintenance_045',
+
+        {
+
+          p_company_id:
+
+            companyId,
+
+          p_action:
+
+            'report',
+
+          p_asset_id:
+
+            tool.id,
+
+          p_category:
+
+            category,
+
+          p_description:
+
+            description.trim(),
+
+          p_expected_updated_at:
+
+            tool.updatedAt
+
+        }
+
+      )
+
+      if (result.error) {
+
+        throw new Error(
+
+          result.error.message
+
+        )
+
+      }
+
+      const data = result.data
+
+      // ====================================
+      // VERIFY REPORT WAS SAVED
+      // ====================================
+
+      if (
+
+        !data?.savedId ||
+
+        data.companyId !== companyId ||
+
+        data.assetId !== tool.id ||
+
+        data.action !== 'report'
+
+      ) {
+
+        throw new Error(
+
+          'Could not confirm submission. Refresh My Equipment before retrying.'
+
+        )
+
+      }
+      if (!photos.length) {
+
+        saved()
+
+        return
+
+      }
+
+      setCaseId(data.savedId)
+
+      await upload(data.savedId)
+
+    } catch (e) {
+
+      setError(
+
+        e instanceof Error
+
+          ? e.message
+
+          : 'Check My issue reports before retrying.'
+
+      )
+
+      setBusy(false)
+
+    }
+
+  }
+
+  // ========================================
+  // REPORT DIALOG
+  // ========================================
+
+  return (
+
+    <dialog
+
+      id="issue-045"
+
+      aria-labelledby="issue-title-045"
+
+      className="m-auto max-h-[90dvh] w-[92%] max-w-lg overflow-y-auto rounded-xl bg-white p-5 text-app-text shadow-xl backdrop:bg-black/50"
+
+      onCancel={e => {
+
+        e.preventDefault()
+
+        if (!busy) { if (caseId) saved(); else close() }
+
+      }}
+
+    >
+
+      {caseId ? (
+
+        <div className="space-y-3">
+
+          <h2
+
+            id="issue-title-045"
+
+            className="font-bold"
+
+          >
+
+            Report saved
+
+          </h2>
+
+          <p role="status">
+
+            {done} of {photos.length}
+            {' '}photos uploaded
+
+          </p>
+
+          {busy ? (
+
+            <p>
+
+              Keep this window open while
+              photos upload.
+
+            </p>
+
+          ) : (
+
+            <>
+
+              <p
+
+                role="alert"
+
+                className="text-red-700"
+
+              >
+
+                {error}
+
+              </p>
+
+              <p>
+
+                Closing discards any unsent photos.
+                Your report stays saved.
+
+              </p>
+
+              <button
+
+                type="button"
+
+                className={primary}
+
+                onClick={() =>
+
+                  void upload(caseId)
+
+                }
+
+              >
+
+                Retry upload
+
+              </button>
+
+              <button
+
+                type="button"
+
+                className={button}
+
+                onClick={saved}
+
+              >
+
+                Close
+
+              </button>
+
+            </>
+
+          )}
+
+        </div>
+
+      ) : (
+
+      <form className="space-y-4"
+
+        onSubmit={e => {
+
+          e.preventDefault()
+
+          void submit()
+
+        }}
+
+      >
+
+        {/* HEADER */}
+
+        <div>
+
+          <h2
+
+            id="issue-title-045"
+
+            className="text-xl font-bold"
+
+          >
+
+            Report Issue
+
+          </h2>
+
+          {/* EQUIPMENT NAME AND ASSET CODE */}
+
+          <p className="font-semibold text-brand-primary">
+
+            {tool.equipmentName}
+
+            {' ? '}
+
+            {tool.assetCode}
+
+          </p>
+
+          {/* SERIAL NUMBER */}
+
+          {tool.serialNumber && (
+
+            <p className="text-sm">
+
+              Serial number ? {tool.serialNumber}
+
+            </p>
+
+          )}
+
+        </div>
+
+        {/* OUT OF SERVICE WARNING */}
+
+        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+
+          Stop using this tool. Submitting
+          takes it out of service and cancels
+          any pending transfer. It stays
+          assigned to you until returned.
+
+        </p>
+
+        {/* DAMAGE CATEGORY */}
+
+        <label className="block text-sm font-semibold">
+
+          Issue category
+
+          <select
+
+            className={field}
+
+            required
+
+            disabled={busy}
+
+            value={category}
+
+            onChange={e =>
+
+              setCategory(e.target.value)
+
+            }
+
+          >
+
+            <option value="">
+
+              Select an issue
+
+            </option>
+
+            {Object.entries(
+
+              categories045
+
+            ).map(
+
+              ([key, label]) => (
+
+                <option
+
+                  key={key}
+
+                  value={key}
+
+                >
+
+                  {label}
+
+                </option>
+
+              )
+
+            )}
+
+          </select>
+
+        </label>
+
+        {/* ISSUE DESCRIPTION */}
+
+        <label className="block text-sm font-semibold">
+
+          What happened?
+
+          <textarea
+
+            className={field}
+
+            rows={4}
+
+            required
+
+            maxLength={2000}
+
+            disabled={busy}
+
+            placeholder="Describe the problem and when you noticed it."
+
+            value={description}
+
+            onChange={e =>
+
+              setDescription(e.target.value)
+
+            }
+
+          />
+
+        </label>
+
+        {/* CHARACTER COUNTER */}
+
+        <p className="text-right text-xs text-app-muted">
+
+          {description.length} / 2000
+
+        </p>
+
+        <PhotoPicker046
+
+          files={photos}
+
+          change={setPhotos}
+
+          busy={busy}
+
+        />
+
+        {/* SUBMISSION ERROR */}
+
+        {error && (
+
+          <p
+
+            role="alert"
+
+            className="text-sm text-red-700"
+
+          >
+
+            {error}
+
+          </p>
+
+        )}
+
+        {/* FORM ACTIONS */}
+
+        <div className="grid grid-cols-2 gap-3">
+
+          <button
+
+            type="button"
+
+            className={button}
+
+            disabled={busy}
+
+            onClick={close}
+
+          >
+
+            Cancel
+
+          </button>
+
+          <button
+
+            type="submit"
+
+            className={primary}
+
+            disabled={
+
+              busy ||
+
+              !category ||
+
+              !description.trim()
+
+            }
+
+          >
+
+            {busy
+
+              ? 'Submitting...'
+
+              : 'Submit Report'}
+
+          </button>
+
+        </div>
+
+      </form>)}
+    </dialog>
+
+  )
+
+}
+
+
+// ==========================================
+// 49.8J.4 PHOTO COMPRESSION
+// ==========================================
+
+async function jpeg046(
+
+  file: File
+
+): Promise<Blob> {
+
+  const url =
+    URL.createObjectURL(file)
+
+  try {
+
+    const img = new Image()
+
+    img.src = url
+
+    await img.decode()
+
+    // Maintain original aspect ratio.
+
+    const scale = Math.min(
+
+      1,
+
+      1920 / Math.max(
+
+        img.naturalWidth,
+
+        img.naturalHeight
+
+      )
+
+    )
+
+    const canvas =
+      document.createElement('canvas')
+
+    canvas.width = Math.max(
+
+      1,
+
+      Math.round(
+
+        img.naturalWidth * scale
+
+      )
+
+    )
+
+    canvas.height = Math.max(
+
+      1,
+
+      Math.round(
+
+        img.naturalHeight * scale
+
+      )
+
+    )
+
+    const ctx =
+      canvas.getContext('2d')
+
+    if (!ctx) {
+
+      throw Error(
+        'Image conversion unavailable.'
+      )
+
+    }
+
+    ctx.fillStyle = 'white'
+
+    ctx.fillRect(
+
+      0,
+
+      0,
+
+      canvas.width,
+
+      canvas.height
+
+    )
+
+    ctx.drawImage(
+
+      img,
+
+      0,
+
+      0,
+
+      canvas.width,
+
+      canvas.height
+
+    )
+
+    return await new Promise<Blob>(
+
+      (resolve, reject) => {
+
+        canvas.toBlob(
+
+          b =>
+
+            b && b.size <= 5000000
+
+              ? resolve(b)
+
+              : reject(
+
+                  Error(
+                    'Could not prepare this photo.'
+                  )
+
+                ),
+
+          'image/jpeg',
+
+          0.85
+
+        )
+
+      }
+
+    )
+
+  } finally {
+
+    URL.revokeObjectURL(url)
+
+  }
+
+}
+
+// ==========================================
+// PHOTO PREVIEW
+// ==========================================
+
+function Preview046({
+
+  file
+
+}: {
+
+  file: File
+
+}) {
+
+  const ref =
+    useRef<HTMLImageElement>(null)
+
+  useEffect(() => {
+
+    const url =
+      URL.createObjectURL(file)
+
+    if (ref.current) {
+
+      ref.current.src = url
+
+    }
+
+    return () =>
+
+      URL.revokeObjectURL(url)
+
+  }, [file])
+
+  return (
+
+    <img
+
+      ref={ref}
+
+      alt={file.name}
+
+      className="h-24 w-full rounded-lg object-cover"
+
+    />
+
+  )
+
+}
+
+// ==========================================
+// PHOTO SELECTION
+// ==========================================
+
+function PhotoPicker046({
+
+  files,
+
+  change,
+
+  busy
+
+}: {
+
+  files: File[]
+
+  change: (next: File[]) => void
+
+  busy: boolean
+
+}) {
+
+  const [warning, warn] =
+    useState('')
+
+  const camera =
+    useRef<HTMLInputElement>(null)
+
+  const library =
+    useRef<HTMLInputElement>(null)
+
+  // ========================================
+  // VALIDATE SELECTED PHOTOS
+  // ========================================
+
+  function add(input: HTMLInputElement) {
+
+    const picked =
+      Array.from(input.files ?? [])
+
+    input.value = ''
+
+    const valid = picked.filter(
+
+      f =>
+
+        [
+
+          'image/jpeg',
+
+          'image/png',
+
+          'image/webp'
+
+        ].includes(f.type)
+
+        && f.size <= 20000000
+
+        && f.size > 0
+
+    )
+
+    const next = [
+
+      ...files,
+
+      ...valid
+
+    ].slice(0, 6)
+
+    warn(
+
+      next.length < files.length + picked.length
+
+        ? 'Some files were skipped. Choose up to six JPEG, PNG or WebP photos under 20 MB each.'
+
+        : ''
+
+    )
+
+    change(next)
+
+  }
+
+  // ========================================
+  // PHOTO PICKER INTERFACE
+  // ========================================
+
+  return (
+
+    <fieldset
+
+      disabled={busy}
+
+      className="space-y-2"
+
+    >
+
+      <legend className="text-sm font-semibold">
+
+        Photos (optional) ? {files.length}/6
+
+      </legend>
+
+      {/* MOBILE CAMERA */}
+
+      <input
+
+        hidden
+
+        ref={camera}
+
+        type="file"
+
+        accept="image/jpeg,image/png,image/webp"
+
+        capture="environment"
+
+        onChange={e =>
+
+          add(e.currentTarget)
+
+        }
+
+      />
+
+      {/* PHOTO LIBRARY */}
+
+      <input
+
+        hidden
+
+        ref={library}
+
+        type="file"
+
+        multiple
+
+        accept="image/jpeg,image/png,image/webp"
+
+        onChange={e =>
+
+          add(e.currentTarget)
+
+        }
+
+      />
+
+      {/* PHOTO ACTIONS */}
+
+      <div className="grid grid-cols-2 gap-2">
+
+        <button
+
+          type="button"
+
+          className={button}
+
+          disabled={files.length >= 6}
+
+          onClick={() =>
+
+            camera.current?.click()
+
+          }
+
+        >
+
+          Take photo
+
+        </button>
+
+        <button
+
+          type="button"
+
+          className={button}
+
+          disabled={files.length >= 6}
+
+          onClick={() =>
+
+            library.current?.click()
+
+          }
+
+        >
+
+          Choose photos
+
+        </button>
+
+      </div>
+
+      {/* FILE WARNINGS */}
+
+      {warning && (
+
+        <p
+
+          role="alert"
+
+          className="text-sm text-amber-800"
+
+        >
+
+          {warning}
+
+        </p>
+
+      )}
+
+      {/* PHOTO PREVIEWS */}
+
+      <div className="grid grid-cols-2 gap-2">
+
+        {files.map((file, i) => (
+
+          <div key={i}>
+
+            <Preview046 file={file} />
+
+            <button
+
+              type="button"
+
+              className="w-full py-2 text-sm text-red-700"
+
+              onClick={() => {
+
+                change(
+
+                  files.filter(
+
+                    (_, j) => j !== i
+
+                  )
+
+                )
+
+                warn('')
+
+              }}
+
+            >
+
+              Remove
+
+            </button>
+
+          </div>
+
+        ))}
+
+      </div>
+
+    </fieldset>
 
   )
 
