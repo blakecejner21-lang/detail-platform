@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router'
+import { SupplyPickupEmployee } from '../../components/admin/SupplyPickup'
 
 import {
   House,
@@ -1636,7 +1637,17 @@ export default function EmployeeDashboard({
         )}
 
         <ErrorMessage message={accountError} />
+{!demo &&
+  !selectedJobId &&
+  (tab === 'home' || tab === 'schedule') && (
 
+    <SupplyPickupEmployee
+      companyId={companyId}
+      demo={demo}
+      onUpdated={refresh}
+    />
+
+)}
         {loading ? (
 
           <div className={`${panel} flex flex-col items-center gap-4 py-16`}>

@@ -8,6 +8,7 @@ import {
 
 import { supabase } from '../../lib/supabase'
 import { companyConfig } from '../../config/company'
+import MaterialSummary from '../../components/admin/MaterialSummary'
 
 import Overview from '../../components/admin/EquipmentOverview'
 import Physical from '../../components/admin/PhysicalEquipmentPanel'
@@ -304,7 +305,21 @@ function Manager({
         ))}
 
       </nav>
+      {/* MATERIAL COST REPORT */}
 
+      {tab === 'Costs' && !demo && !locked && (
+
+        <MaterialSummary
+
+          companyId={company}
+
+          mode="costs"
+
+          onManage={() => go('Materials')}
+
+        />
+
+      )}
       {/* EQUIPMENT SECTIONS */}
 
       {tab === 'Overview' ? (

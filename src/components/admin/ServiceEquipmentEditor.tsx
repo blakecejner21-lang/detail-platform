@@ -12,14 +12,18 @@ import {
   LoaderCircle,
   AlertCircle,
   CheckCircle2,
-  Upload
+  Upload,
+  Calculator,
+  ArrowRight
 } from 'lucide-react'
+
+import { Link } from 'react-router'
 
 import { supabase } from '../../lib/supabase'
 
-// ==========================================
+// ============================================================
 // TYPES
-// ==========================================
+// ============================================================
 
 type ItemType = 'tool' | 'consumable'
 
@@ -28,6 +32,7 @@ type CatalogItem = {
   name: string
   type: ItemType
   unit: string | null
+  rate: number | string | null
 }
 
 type Requirement = {
@@ -54,7 +59,7 @@ type EquipmentData = {
 
 type EditorItem = {
   key: string
-  equipmentId: string | null
+  equipmentId: string
   name: string
   type: ItemType
   quantity: string
@@ -72,12 +77,12 @@ type Props = {
   setSaving: (value: boolean) => void
 }
 
-// ==========================================
+// ============================================================
 // STYLING
-// ==========================================
+// ============================================================
 
 const inputClass =
-  'mt-2 w-full rounded-lg border border-app-border bg-white px-3 py-3 text-sm text-app-text outline-none focus:border-brand-secondary disabled:bg-slate-100'
+  'mt-2 w-full rounded-lg border border-app-border bg-white px-3 py-3 text-sm text-app-text outline-none focus:border-brand-secondary disabled:cursor-not-allowed disabled:bg-slate-100'
 
 const labelClass =
   'block text-sm font-medium text-app-text'
@@ -86,11 +91,56 @@ const primaryButton =
   'inline-flex items-center justify-center gap-2 rounded-lg bg-brand-primary px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-secondary disabled:cursor-not-allowed disabled:opacity-50'
 
 const secondaryButton =
-  'inline-flex items-center justify-center gap-2 rounded-lg border border-app-border bg-white px-4 py-3 text-sm font-medium text-app-text transition hover:bg-app-background disabled:opacity-50'
+  'inline-flex items-center justify-center gap-2 rounded-lg border border-app-border bg-white px-4 py-3 text-sm font-medium text-app-text transition hover:bg-app-background disabled:cursor-not-allowed disabled:opacity-50'
 
-// ==========================================
+const cardClass =
+  'rounded-xl border border-app-border bg-white p-4 sm:p-5'
+
+// ============================================================
 // DATA HELPERS
-// ==========================================
+// ============================================================
+
+function money(value: number, digits = 2) {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits
+  }).format(value)
+}
+
+function validQuantity(value: string) {
+  const normalized = value.trim()
+
+  if (!/^\d+(\.\d{1,3})?$/.test(normalized)) {
+    return false
+  }
+
+  const quantity = Number(normalized)
+
+  return (
+    Number.isFinite(quantity) &&
+    quantity >= 0.001 &&
+    quantity <= 999999999.999
+  )
+}
+
+function getRate(item?: CatalogItem): number | null {
+  if (
+    !item ||
+    item.rate === null ||
+    item.rate === undefined ||
+    item.rate === ''
+  ) {
+    return null
+  }
+
+  const rate = Number(item.rate)
+
+  return Number.isFinite(rate) && rate >= 0
+    ? rate
+    : null
+}
 
 function toEditorItems(
   requirements: Requirement[]
@@ -100,40 +150,89 @@ function toEditorItems(
     equipmentId: item.equipmentId,
     name: item.name,
     type: item.type,
-
     quantity:
       item.quantity === null
         ? ''
         : String(item.quantity),
-
     unit: item.unit ?? '',
     required: item.required,
     instructions: item.instructions ?? ''
   }))
 }
 
-function validateResponse(
-  data: unknown
-): EquipmentData {
+function validateResponse(data: unknown): EquipmentData {
   const result = data as EquipmentData
 
   if (
     !result ||
-    typeof result !== 'object' ||
     !Array.isArray(result.catalog) ||
     !Array.isArray(result.requirements)
   ) {
     throw new Error(
-      'Invalid equipment configuration response.'
+      'Invalid service configuration response.'
     )
   }
 
   return result
 }
 
-// ==========================================
+function materialIssue(
+  item: EditorItem,
+  catalog?: CatalogItem
+): string | null {
+
+  if (!catalog) {
+    return 'This item is no longer active in the catalog.'
+  }
+
+  if (catalog.type !== item.type) {
+    return 'The catalog item type has changed.'
+  }
+
+  if (item.type !== 'consumable') {
+    return null
+  }
+
+  if (!catalog.unit) {
+    return 'Configure the inventory unit in Materials first.'
+  }
+
+  if (item.unit !== catalog.unit) {
+    return `Review the previous unit and change it to ${catalog.unit}.`
+  }
+
+  if (!validQuantity(item.quantity)) {
+    return 'Enter the amount required per service.'
+  }
+
+  return null
+}
+
+function estimatedCost(
+  item: EditorItem,
+  catalog?: CatalogItem
+): number | null {
+
+  if (item.type !== 'consumable') {
+    return null
+  }
+
+  if (materialIssue(item, catalog)) {
+    return null
+  }
+
+  const rate = getRate(catalog)
+
+  if (rate === null) {
+    return null
+  }
+
+  return Number(item.quantity) * rate
+}
+
+// ============================================================
 // MAIN COMPONENT
-// ==========================================
+// ============================================================
 
 export default function ServiceEquipmentEditor({
   companyId,
@@ -156,26 +255,34 @@ export default function ServiceEquipmentEditor({
   const [dirty, setDirty] = useState(false)
   const [publishing, setPublishing] = useState(false)
 
-  // ========================================
-  // LOAD CONFIGURATION
-  // ========================================
+  const [addType, setAddType] =
+    useState<ItemType>('tool')
+
+  const [selectedCatalogId, setSelectedCatalogId] =
+    useState('')
+
+  // ==========================================================
+  // LOAD CONNECTED SERVICE CONFIGURATION
+  // ==========================================================
 
   useEffect(() => {
+
     if (demo || !companyId) return
 
     let active = true
 
-    async function loadEquipment() {
+    async function loadConfiguration() {
+
       try {
-        const { data, error } =
-          await supabase.rpc(
-            'manage_service_equipment',
-            {
-              p_company_id: companyId,
-              p_service_id: serviceId,
-              p_action: 'read'
-            }
-          )
+
+        const { data, error } = await supabase.rpc(
+          'service_equipment_056',
+          {
+            p_company_id: companyId,
+            p_service_id: serviceId,
+            p_action: 'read'
+          }
+        )
 
         if (error) {
           throw new Error(error.message)
@@ -195,17 +302,20 @@ export default function ServiceEquipmentEditor({
         setError('')
 
       } catch (err) {
+
         if (!active) return
 
         setError(
           err instanceof Error
             ? err.message
-            : 'Unable to load equipment.'
+            : 'Unable to load service requirements.'
         )
+
       }
+
     }
 
-    void loadEquipment()
+    void loadConfiguration()
 
     return () => {
       active = false
@@ -213,73 +323,96 @@ export default function ServiceEquipmentEditor({
 
   }, [companyId, serviceId, demo, revision])
 
-  // ========================================
-  // ADD NEW EQUIPMENT
-  // ========================================
+  // ==========================================================
+  // WARN ABOUT UNSAVED CHANGES
+  // ==========================================================
 
-  function addEquipment() {
-    setItems(previous => [
-      ...previous,
-      {
-        key: crypto.randomUUID(),
-        equipmentId: null,
-        name: '',
-        type: 'tool',
-        quantity: '',
-        unit: '',
-        required: true,
-        instructions: ''
-      }
-    ])
+  useEffect(() => {
 
+    if (!dirty) return
+
+    function preventClose(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+
+    window.addEventListener(
+      'beforeunload',
+      preventClose
+    )
+
+    return () => {
+      window.removeEventListener(
+        'beforeunload',
+        preventClose
+      )
+    }
+
+  }, [dirty])
+
+  // ==========================================================
+  // EDITOR ACTIONS
+  // ==========================================================
+
+  function markDirty() {
     setDirty(true)
     setMessage('')
+    setError('')
   }
 
-  // ========================================
-  // ADD EXISTING EQUIPMENT
-  // ========================================
+  function addItem() {
 
-  function addExistingEquipment(id: string) {
-    const equipment =
+    const catalogItem =
       configuration?.catalog.find(
-        item => item.id === id
+        item => item.id === selectedCatalogId
       )
 
-    if (!equipment) return
+    if (!catalogItem) return
 
     if (
       items.some(
-        item => item.equipmentId === id
+        item => item.equipmentId === catalogItem.id
       )
-    ) return
+    ) {
+      return
+    }
 
     setItems(previous => [
       ...previous,
       {
         key: crypto.randomUUID(),
-        equipmentId: equipment.id,
-        name: equipment.name,
-        type: equipment.type,
-        quantity: '',
-        unit: equipment.unit ?? '',
+        equipmentId: catalogItem.id,
+        name: catalogItem.name,
+        type: catalogItem.type,
+
+        quantity:
+          catalogItem.type === 'tool'
+            ? '1'
+            : '',
+
+        unit:
+          catalogItem.unit ??
+          (
+            catalogItem.type === 'tool'
+              ? 'each'
+              : ''
+          ),
+
         required: true,
         instructions: ''
       }
     ])
 
-    setDirty(true)
-    setMessage('')
-  }
+    setSelectedCatalogId('')
+    markDirty()
 
-  // ========================================
-  // UPDATE EQUIPMENT
-  // ========================================
+  }
 
   function updateItem(
     key: string,
     changes: Partial<EditorItem>
   ) {
+
     setItems(previous =>
       previous.map(item =>
         item.key === key
@@ -288,171 +421,208 @@ export default function ServiceEquipmentEditor({
       )
     )
 
-    setDirty(true)
-    setMessage('')
-  }
+    markDirty()
 
-  // ========================================
-  // REMOVE EQUIPMENT
-  // ========================================
+  }
 
   function removeItem(key: string) {
+
     setItems(previous =>
-      previous.filter(
-        item => item.key !== key
-      )
+      previous.filter(item => item.key !== key)
     )
 
-    setDirty(true)
-    setMessage('')
-  }
+    markDirty()
 
-  // ========================================
-  // REORDER EQUIPMENT
-  // ========================================
+  }
 
   function moveItem(
     index: number,
     direction: number
   ) {
+
     setItems(previous => {
+
       const target = index + direction
 
       if (
         target < 0 ||
         target >= previous.length
-      ) return previous
+      ) {
+        return previous
+      }
 
       const updated = [...previous]
 
       const current = updated[index]
+      const next = updated[target]
 
-      updated[index] = updated[target]
+      if (!current || !next) {
+        return previous
+      }
+
+      updated[index] = next
       updated[target] = current
 
       return updated
+
     })
 
-    setDirty(true)
-    setMessage('')
+    markDirty()
+
   }
 
-  // ========================================
-  // REFRESH CONFIGURATION
-  // ========================================
+  // ==========================================================
+  // CORRECT LEGACY MEASUREMENT
+  // ==========================================================
+
+  function correctUnit(
+    item: EditorItem,
+    catalog: CatalogItem
+  ) {
+
+    if (!catalog.unit) return
+
+    updateItem(item.key, {
+      unit: catalog.unit,
+      quantity: ''
+    })
+
+  }
+
+  // ==========================================================
+  // REFRESH
+  // ==========================================================
 
   function refresh() {
+
     if (
       dirty &&
       !window.confirm(
-        'Discard unsaved equipment changes?'
+        'Discard unsaved service requirement changes?'
       )
-    ) return
+    ) {
+      return
+    }
 
     setConfiguration(null)
     setItems([])
     setError('')
     setMessage('')
     setDirty(false)
+    setSelectedCatalogId('')
 
     setRevision(previous => previous + 1)
+
   }
 
-  // ========================================
-  // SAVE EQUIPMENT CONFIGURATION
-  // ========================================
+  // ==========================================================
+  // SAVE SERVICE CONFIGURATION
+  // ==========================================================
 
-  async function saveEquipment() {
+  async function saveConfiguration() {
+
     if (
       !companyId ||
       !configuration ||
       demo ||
       saving
-    ) return
+    ) {
+      return
+    }
 
     setError('')
     setMessage('')
 
     try {
-      const names = new Set<string>()
+
+      const seen = new Set<string>()
 
       const payload = items.map(item => {
-        const name = item.name.trim()
 
-        if (!name) {
-          throw new Error(
-            'Every equipment item requires a name.'
+        const catalog =
+          configuration.catalog.find(
+            entry => entry.id === item.equipmentId
           )
+
+        if (!catalog) {
+
+          throw new Error(
+            `${item.name} is no longer available.`
+          )
+
         }
 
-        if (name.length > 150) {
+        if (seen.has(catalog.id)) {
+
           throw new Error(
-            'Equipment names cannot exceed 150 characters.'
+            `Duplicate requirement: ${catalog.name}`
           )
+
         }
 
-        const normalized =
-          name.toLowerCase()
+        seen.add(catalog.id)
 
-        if (names.has(normalized)) {
+        const issue = materialIssue(item, catalog)
+
+        if (issue) {
+
           throw new Error(
-            `Duplicate equipment: ${name}`
+            `${catalog.name}: ${issue}`
           )
+
         }
-
-        names.add(normalized)
-
-        const quantity =
-          item.quantity.trim() === ''
-            ? null
-            : Number(item.quantity)
 
         if (
-          quantity !== null &&
-          (
-            !Number.isFinite(quantity) ||
-            quantity < 0.001 ||
-            quantity > 999999999.999 ||
-            !/^\d+(\.\d{1,3})?$/.test(
-              item.quantity.trim()
-            )
-          )
+          item.quantity.trim() !== '' &&
+          !validQuantity(item.quantity)
         ) {
+
           throw new Error(
-            `Invalid quantity for ${name}.`
+            `Invalid quantity for ${catalog.name}.`
           )
+
         }
 
         return {
-          equipmentId: item.equipmentId,
-          name,
-          type: item.type,
-          quantity,
-          unit: item.unit.trim() || null,
+          equipmentId: catalog.id,
+          name: catalog.name,
+          type: catalog.type,
+
+          quantity:
+            item.quantity.trim() === ''
+              ? null
+              : Number(item.quantity),
+
+          unit:
+            catalog.type === 'consumable'
+              ? catalog.unit
+              : item.unit.trim() || null,
+
           required: item.required,
+
           instructions:
             item.instructions.trim() || null
         }
+
       })
 
       setSaving(true)
 
-      const { data, error } =
-        await supabase.rpc(
-          'manage_service_equipment',
-          {
-            p_company_id: companyId,
-            p_service_id: serviceId,
-            p_action: 'save',
-            p_items: payload,
+      const { data, error } = await supabase.rpc(
+        'service_equipment_056',
+        {
+          p_company_id: companyId,
+          p_service_id: serviceId,
+          p_action: 'save',
+          p_items: payload,
 
-            p_expected_template_id:
-              configuration.templateId,
+          p_expected_template_id:
+            configuration.templateId,
 
-            p_expected_updated_at:
-              configuration.updatedAt
-          }
-        )
+          p_expected_updated_at:
+            configuration.updatedAt
+        }
+      )
 
       if (error) {
         throw new Error(error.message)
@@ -469,40 +639,48 @@ export default function ServiceEquipmentEditor({
       setDirty(false)
 
       setMessage(
-        `Equipment configuration saved for ${serviceName}.`
+        `Requirements saved for ${serviceName}.`
       )
 
     } catch (err) {
+
       setError(
         err instanceof Error
           ? err.message
-          : 'Unable to save equipment.'
+          : 'Unable to save requirements.'
       )
 
     } finally {
+
       setSaving(false)
+
     }
+
   }
 
-  // ========================================
+  // ==========================================================
   // PUBLISH SERVICE CONFIGURATION
-  // ========================================
+  // ==========================================================
 
   async function publishConfiguration() {
+
     if (
       !companyId ||
       !configuration ||
       !configuration.templateId ||
       !configuration.updatedAt ||
       configuration.status !== 'draft' ||
-      configuration.requirements.length === 0 ||
       dirty ||
       demo ||
-      saving
-    ) return
+      saving ||
+      items.length === 0 ||
+      reviewCount > 0
+    ) {
+      return
+    }
 
     const confirmed = window.confirm(
-      `Publish version ${configuration.version} of ${serviceName}? Published requirements are locked. Further changes will create a new draft.`
+      `Publish version ${configuration.version} of ${serviceName}? Published requirements are retained. Future changes will create a new draft.`
     )
 
     if (!confirmed) return
@@ -513,14 +691,16 @@ export default function ServiceEquipmentEditor({
     setSaving(true)
 
     try {
+
       const { data, error } =
         await supabase.rpc(
-          'publish_service_workflow',
+          'service_equipment_056',
           {
             p_company_id: companyId,
             p_service_id: serviceId,
+            p_action: 'publish',
 
-            p_template_id:
+            p_expected_template_id:
               configuration.templateId,
 
             p_expected_updated_at:
@@ -532,90 +712,192 @@ export default function ServiceEquipmentEditor({
         throw new Error(error.message)
       }
 
-      const published = data as {
-        serviceId?: string
-        templateId?: string
-        version?: number
-        status?: string
-        updatedAt?: string
-      } | null
+      const result = validateResponse(data)
 
-      if (
-        !published ||
-        published.serviceId !== serviceId ||
-        published.templateId !== configuration.templateId ||
-        published.version !== configuration.version ||
-        published.status !== 'published' ||
-        typeof published.updatedAt !== 'string'
-      ) {
+      if (result.status !== 'published') {
+
         throw new Error(
-          'Unexpected publish response. Refresh to verify the saved status.'
+          'Unexpected publishing status. Refresh to verify.'
         )
+
       }
 
-      setConfiguration({
-        ...configuration,
-        status: 'published',
-        updatedAt: published.updatedAt
-      })
+      setConfiguration(result)
+
+      setItems(
+        toEditorItems(result.requirements)
+      )
+
+      setDirty(false)
 
       setMessage(
-        `Version ${configuration.version} of ${serviceName} published successfully.`
+        `Version ${result.version} of ${serviceName} published successfully.`
       )
 
     } catch (err) {
+
       setError(
         err instanceof Error
           ? err.message
-          : 'Unable to publish configuration.'
+          : 'Unable to publish requirements.'
       )
 
     } finally {
+
       setPublishing(false)
       setSaving(false)
+
     }
+
   }
 
-  // ========================================
-  // DEMONSTRATION MODE
-  // ========================================
+  // ==========================================================
+  // DERIVED VALUES
+  // ==========================================================
+
+  const catalog = configuration?.catalog ?? []
+
+  const tools = items.filter(
+    item => item.type === 'tool'
+  )
+
+  const materials = items.filter(
+    item => item.type === 'consumable'
+  )
+
+  const requiredCount = items.filter(
+    item => item.required
+  ).length
+
+  const availableCatalog = catalog.filter(
+    item =>
+      item.type === addType &&
+      !items.some(
+        selected => selected.equipmentId === item.id
+      )
+  )
+
+  const reviewCount = items.filter(item => {
+
+    const entry = catalog.find(
+      product => product.id === item.equipmentId
+    )
+
+    return Boolean(
+      materialIssue(item, entry)
+    )
+
+  }).length
+
+  const unpricedCount = materials.filter(item => {
+
+    const entry = catalog.find(
+      product => product.id === item.equipmentId
+    )
+
+    return getRate(entry) === null
+
+  }).length
+
+  const requiredMaterialCost = materials
+    .filter(item => item.required)
+    .reduce((total, item) => {
+
+      const entry = catalog.find(
+        product => product.id === item.equipmentId
+      )
+
+      return (
+        total +
+        (estimatedCost(item, entry) ?? 0)
+      )
+
+    }, 0)
+
+  const optionalMaterialCost = materials
+    .filter(item => !item.required)
+    .reduce((total, item) => {
+
+      const entry = catalog.find(
+        product => product.id === item.equipmentId
+      )
+
+      return (
+        total +
+        (estimatedCost(item, entry) ?? 0)
+      )
+
+    }, 0)
+
+  const incompleteRequiredCost = materials
+    .filter(item => item.required)
+    .some(item => {
+
+      const entry = catalog.find(
+        product => product.id === item.equipmentId
+      )
+
+      return estimatedCost(item, entry) === null
+
+    })
+
+  const incompleteOptionalCost = materials
+    .filter(item => !item.required)
+    .some(item => {
+
+      const entry = catalog.find(
+        product => product.id === item.equipmentId
+      )
+
+      return estimatedCost(item, entry) === null
+
+    })
+
+  // ==========================================================
+  // DEMO AND LOADING STATES
+  // ==========================================================
 
   if (demo) {
+
     return (
-      <div className="rounded-xl border border-app-border bg-app-background p-5">
+
+      <div className={cardClass}>
+
         <h2 className="font-semibold text-app-text">
-          Equipment Configuration
+          Equipment & Materials
         </h2>
 
         <p className="mt-2 text-sm text-app-muted">
           Sign in as an administrator to configure
-          service equipment.
+          service requirements and material costs.
         </p>
+
       </div>
+
     )
+
   }
 
-  // ========================================
-  // MISSING COMPANY
-  // ========================================
-
   if (!companyId) {
+
     return (
       <p className="text-sm text-red-700">
         No company account is available.
       </p>
     )
+
   }
 
-  // ========================================
-  // INITIAL LOADING STATE
-  // ========================================
-
   if (!configuration) {
+
     return (
+
       <div className="space-y-4 py-8">
+
         {error ? (
+
           <>
+
             <p className="text-sm text-red-700">
               {error}
             </p>
@@ -628,120 +910,282 @@ export default function ServiceEquipmentEditor({
               <RefreshCw size={17} />
               Try Again
             </button>
+
           </>
+
         ) : (
+
           <div className="flex items-center justify-center gap-3 text-app-muted">
+
             <LoaderCircle
               size={22}
               className="animate-spin text-brand-secondary"
             />
 
-            Loading equipment...
+            Loading service requirements...
+
           </div>
+
         )}
+
       </div>
+
     )
+
   }
 
-  // ========================================
-  // DERIVED CONFIGURATION
-  // ========================================
-
-  const availableEquipment =
-    configuration.catalog.filter(
-      equipment =>
-        !items.some(
-          item => item.equipmentId === equipment.id
-        )
-    )
-
-  const requiredCount =
-    items.filter(item => item.required).length
-
-  // ========================================
-  // EDITOR INTERFACE
-  // ========================================
+  // ==========================================================
+  // MAIN INTERFACE
+  // ==========================================================
 
   return (
+
     <div className="space-y-6">
 
       {/* HEADER */}
 
       <div className="flex flex-wrap items-start justify-between gap-4">
+
         <div>
+
           <h2 className="text-xl font-semibold text-app-text">
-            Equipment Requirements
+            Equipment & Materials
           </h2>
 
           <p className="mt-2 text-sm text-app-muted">
-            Configure the equipment and supplies
-            required to perform {serviceName}.
+            Configure the tools and materials required
+            for {serviceName}.
           </p>
+
         </div>
 
         <button
           type="button"
-          disabled={saving}
           onClick={refresh}
+          disabled={saving}
           className={secondaryButton}
         >
           <RefreshCw size={17} />
           Refresh
         </button>
+
       </div>
 
-      {/* SUMMARY */}
+      {/* SERVICE REQUIREMENT SUMMARY */}
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
 
         <div className="rounded-xl bg-app-background p-4">
-          <p className="text-xs text-app-muted">
-            Equipment Items
+
+          <Wrench
+            size={21}
+            className="text-brand-secondary"
+          />
+
+          <p className="mt-3 text-sm text-app-muted">
+            Reusable Tools
           </p>
 
-          <p className="mt-2 text-2xl font-bold text-brand-primary">
-            {items.length}
+          <p className="mt-1 text-2xl font-semibold text-app-text">
+            {tools.length}
           </p>
+
         </div>
 
         <div className="rounded-xl bg-app-background p-4">
-          <p className="text-xs text-app-muted">
+
+          <Package
+            size={21}
+            className="text-brand-secondary"
+          />
+
+          <p className="mt-3 text-sm text-app-muted">
+            Materials
+          </p>
+
+          <p className="mt-1 text-2xl font-semibold text-app-text">
+            {materials.length}
+          </p>
+
+        </div>
+
+        <div className="rounded-xl bg-app-background p-4">
+
+          <CheckCircle2
+            size={21}
+            className="text-brand-secondary"
+          />
+
+          <p className="mt-3 text-sm text-app-muted">
             Required Items
           </p>
 
-          <p className="mt-2 text-2xl font-bold text-brand-primary">
+          <p className="mt-1 text-2xl font-semibold text-app-text">
             {requiredCount}
           </p>
+
         </div>
 
         <div className="rounded-xl bg-app-background p-4">
-          <p className="text-xs text-app-muted">
-            Template Version
+
+          <p className="text-sm text-app-muted">
+            Service Version
           </p>
 
-          <p className="mt-2 text-lg font-semibold text-brand-primary">
+          <p className="mt-2 text-2xl font-semibold text-app-text">
+
             {configuration.version
-              ? `Version ${configuration.version}`
-              : 'Not Created'}
+              ? `V${configuration.version}`
+              : 'New'}
+
           </p>
 
           <p className="mt-1 text-xs capitalize text-app-muted">
             {configuration.status ?? 'Unsaved'}
           </p>
+
         </div>
 
       </div>
 
-      {/* CONFIGURATION INFORMATION */}
+      {/* MATERIAL COST ESTIMATE */}
 
-      <div className="rounded-lg border border-app-border bg-app-background p-4 text-sm text-app-muted">
-        Configure equipment once for this service.
-        Saved equipment can be reused across other services.
-        Employee appointment integration will be enabled
-        in a later step.
-      </div>
+      <section className={cardClass}>
 
-      {/* EQUIPMENT LIST */}
+        <div className="flex items-center gap-3">
+
+          <div className="rounded-lg bg-app-background p-3 text-brand-secondary">
+            <Calculator size={23} />
+          </div>
+
+          <div>
+
+            <h3 className="font-semibold text-app-text">
+              Estimated Material Cost
+            </h3>
+
+            <p className="text-sm text-app-muted">
+              Per service, using current inventory prices
+            </p>
+
+          </div>
+
+        </div>
+
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+
+          <div className="rounded-xl bg-app-background p-4">
+
+            <p className="text-sm text-app-muted">
+              Required Materials
+            </p>
+
+            <p className="mt-2 text-3xl font-semibold text-brand-primary">
+              {money(requiredMaterialCost)}
+            </p>
+
+            <p className="mt-1 text-xs text-app-muted">
+
+              {incompleteRequiredCost
+                ? 'Partial estimate — some costs are missing'
+                : 'Estimated cost per service'}
+
+            </p>
+
+          </div>
+
+          <div className="rounded-xl bg-app-background p-4">
+
+            <p className="text-sm text-app-muted">
+              Optional Materials
+            </p>
+
+            <p className="mt-2 text-3xl font-semibold text-app-text">
+              {money(optionalMaterialCost)}
+            </p>
+
+            <p className="mt-1 text-xs text-app-muted">
+
+              {incompleteOptionalCost
+                ? 'Partial estimate — some costs are missing'
+                : 'Additional cost if used'}
+
+            </p>
+
+          </div>
+
+        </div>
+
+        {unpricedCount > 0 && (
+
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+
+            {unpricedCount} material(s) do not have
+            an inventory cost configured.
+
+          </div>
+
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+
+          <p className="text-xs text-app-muted">
+            Excludes labor, reusable equipment and overhead.
+          </p>
+
+          <Link
+            to="/admin/equipment"
+            onClick={event => {
+              if (
+                dirty &&
+                !window.confirm(
+                  'Leave without saving your requirements?'
+                )
+              ) {
+                event.preventDefault()
+              }
+            }}
+            className="inline-flex items-center gap-2 text-sm font-medium text-brand-secondary"
+          >
+            Equipment Management
+            <ArrowRight size={16} />
+          </Link>
+
+        </div>
+
+      </section>
+
+      {/* LEGACY REQUIREMENTS WARNING */}
+
+      {reviewCount > 0 && (
+
+        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+
+          <AlertCircle
+            size={20}
+            className="shrink-0"
+          />
+
+          <div>
+
+            <p className="font-semibold">
+              {reviewCount} requirement(s) need review
+            </p>
+
+            <p className="mt-1">
+              Confirm the correct quantity and inventory
+              unit before saving or publishing.
+              Existing measurements have not been
+              automatically converted.
+            </p>
+
+          </div>
+
+        </div>
+
+      )}
+
+      {/* REQUIREMENTS EDITOR */}
 
       <fieldset
         disabled={saving}
@@ -749,324 +1193,570 @@ export default function ServiceEquipmentEditor({
       >
 
         {items.length === 0 && (
-          <div className="rounded-xl border border-dashed border-app-border p-10 text-center">
-            <Wrench
+
+          <div className="rounded-xl border border-dashed border-app-border p-8 text-center">
+
+            <Package
               size={32}
-              className="mx-auto mb-3 text-brand-secondary"
+              className="mx-auto text-brand-secondary"
             />
 
-            <h3 className="font-semibold text-app-text">
-              No Equipment Configured
+            <h3 className="mt-3 font-semibold text-app-text">
+              No Requirements Configured
             </h3>
 
             <p className="mt-2 text-sm text-app-muted">
-              Add the first piece of equipment or
-              cleaning product required for this service.
+              Add tools or materials from your inventory.
             </p>
+
           </div>
+
         )}
 
-        {items.map((item, index) => (
-          <article
-            key={item.key}
-            className="space-y-4 rounded-xl border border-app-border bg-white p-4 sm:p-5"
-          >
+        {items.map((item, index) => {
 
-            {/* ITEM HEADER */}
+          const entry = catalog.find(
+            product => product.id === item.equipmentId
+          )
 
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3">
+          const issue = materialIssue(item, entry)
 
-                <div className="shrink-0 rounded-lg bg-app-background p-3 text-brand-secondary">
-                  {item.type === 'tool'
-                    ? <Wrench size={21} />
-                    : <Package size={21} />}
+          const rate = getRate(entry)
+
+          const cost = estimatedCost(item, entry)
+
+          const isMaterial =
+            item.type === 'consumable'
+
+          const unitMismatch =
+            isMaterial &&
+            Boolean(entry?.unit) &&
+            item.unit !== entry?.unit
+
+          return (
+
+            <article
+              key={item.key}
+              className={cardClass}
+            >
+
+              {/* ITEM HEADER */}
+
+              <div className="flex items-center justify-between gap-3">
+
+                <div className="flex min-w-0 items-center gap-3">
+
+                  <div className="shrink-0 rounded-xl bg-app-background p-3 text-brand-secondary">
+
+                    {isMaterial
+                      ? <Package size={22} />
+                      : <Wrench size={22} />}
+
+                  </div>
+
+                  <div className="min-w-0">
+
+                    <h3 className="break-words font-semibold text-app-text">
+                      {entry?.name ?? item.name}
+                    </h3>
+
+                    <p className="text-xs text-app-muted">
+
+                      {isMaterial
+                        ? 'Consumable material'
+                        : 'Reusable equipment'}
+
+                    </p>
+
+                  </div>
+
                 </div>
 
-                <div className="min-w-0">
-                  <p className="text-xs text-app-muted">
-                    ITEM {index + 1}
+                <div className="flex shrink-0 items-center gap-1">
+
+                  <button
+                    type="button"
+                    aria-label="Move item up"
+                    disabled={index === 0 || saving}
+                    onClick={() => moveItem(index, -1)}
+                    className="rounded-lg p-2 text-app-muted hover:bg-app-background disabled:opacity-30"
+                  >
+                    <ArrowUp size={17} />
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Move item down"
+                    disabled={
+                      index === items.length - 1 ||
+                      saving
+                    }
+                    onClick={() => moveItem(index, 1)}
+                    className="rounded-lg p-2 text-app-muted hover:bg-app-background disabled:opacity-30"
+                  >
+                    <ArrowDown size={17} />
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label={`Remove ${item.name}`}
+                    onClick={() => removeItem(item.key)}
+                    className="rounded-lg p-2 text-red-600 hover:bg-red-50"
+                  >
+                    <Trash2 size={17} />
+                  </button>
+
+                </div>
+
+              </div>
+
+              {/* CATALOG CONNECTION */}
+
+              <div className="mt-4">
+
+                {entry ? (
+
+                  <div className="inline-flex items-center gap-2 text-xs text-green-700">
+
+                    <CheckCircle2 size={15} />
+                    Connected to company inventory
+
+                  </div>
+
+                ) : (
+
+                  <div className="text-xs text-red-700">
+                    Catalog item is unavailable.
+                    Remove this requirement and select
+                    an active replacement.
+                  </div>
+
+                )}
+
+              </div>
+
+              {/* LEGACY UNIT CORRECTION */}
+
+              {unitMismatch && entry && (
+
+                <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
+
+                  <p className="text-sm font-medium text-amber-900">
+                    Measurement needs review
                   </p>
 
-                  <h3 className="break-words font-semibold text-app-text">
-                    {item.name || 'New Equipment'}
-                  </h3>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+
+                    <div>
+
+                      <p className="text-xs text-amber-800">
+                        Previous requirement
+                      </p>
+
+                      <p className="mt-1 font-semibold text-amber-900">
+
+                        {item.quantity || 'Not specified'}
+                        {' '}
+                        {item.unit || 'No unit'}
+
+                      </p>
+
+                    </div>
+
+                    <div>
+
+                      <p className="text-xs text-amber-800">
+                        Current inventory unit
+                      </p>
+
+                      <p className="mt-1 font-semibold text-amber-900">
+                        {entry.unit}
+                      </p>
+
+                    </div>
+
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`${secondaryButton} mt-3`}
+                    onClick={() => correctUnit(item, entry)}
+                  >
+
+                    Use {entry.unit}
+
+                  </button>
+
+                  <p className="mt-2 text-xs text-amber-800">
+                    Enter the intended quantity again
+                    in the correct unit.
+                  </p>
+
                 </div>
 
+              )}
+
+              {/* QUANTITY AND UNIT */}
+
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+
+                <label className={labelClass}>
+
+                  {isMaterial
+                    ? 'Estimated Quantity Per Service'
+                    : 'Required Quantity'}
+
+                  <input
+                    type="number"
+                    min="0.001"
+                    step="0.001"
+                    disabled={
+                      !entry ||
+                      unitMismatch ||
+                      (
+                        isMaterial &&
+                        !entry.unit
+                      )
+                    }
+                    value={item.quantity}
+                    placeholder={
+                      isMaterial
+                        ? 'Enter amount'
+                        : 'As needed'
+                    }
+                    onChange={event =>
+                      updateItem(item.key, {
+                        quantity: event.target.value
+                      })
+                    }
+                    className={inputClass}
+                  />
+
+                </label>
+
+                <label className={labelClass}>
+
+                  Inventory Unit
+
+                  <input
+                    value={
+                      isMaterial
+                        ? entry?.unit ?? 'Not configured'
+                        : entry?.unit || item.unit || 'each'
+                    }
+                    readOnly
+                    className={`${inputClass} bg-slate-100`}
+                  />
+
+                </label>
+
               </div>
 
-              <div className="flex shrink-0 items-center gap-1">
+              {/* MATERIAL LINE COST */}
 
-                <button
-                  type="button"
-                  aria-label="Move item up"
-                  disabled={index === 0}
-                  onClick={() => moveItem(index, -1)}
-                  className="rounded-lg p-2 text-app-muted hover:bg-app-background disabled:opacity-30"
-                >
-                  <ArrowUp size={17} />
-                </button>
+              {isMaterial && (
 
-                <button
-                  type="button"
-                  aria-label="Move item down"
-                  disabled={index === items.length - 1}
-                  onClick={() => moveItem(index, 1)}
-                  className="rounded-lg p-2 text-app-muted hover:bg-app-background disabled:opacity-30"
-                >
-                  <ArrowDown size={17} />
-                </button>
+                <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-app-background p-4">
 
-                <button
-                  type="button"
-                  aria-label="Remove equipment"
-                  onClick={() => removeItem(item.key)}
-                  className="rounded-lg p-2 text-red-600 hover:bg-red-50"
-                >
-                  <Trash2 size={17} />
-                </button>
+                  <div>
 
-              </div>
-            </div>
+                    <p className="text-xs text-app-muted">
 
-            {/* EQUIPMENT NAME */}
+                      Cost per {entry?.unit || 'unit'}
 
-            <label className={labelClass}>
-              Equipment Name
+                    </p>
 
-              <input
-                value={item.name}
-                disabled={Boolean(item.equipmentId)}
-                onChange={event =>
-                  updateItem(item.key, {
-                    name: event.target.value
-                  })
-                }
-                placeholder="Example: Blue Brush"
-                className={inputClass}
-              />
-            </label>
+                    <p className="mt-1 font-semibold text-app-text">
 
-            {/* EQUIPMENT TYPE */}
+                      {rate === null
+                        ? 'Not priced'
+                        : money(rate, 6)}
 
-            <label className={labelClass}>
-              Equipment Type
+                    </p>
 
-              <select
-                value={item.type}
-                disabled={Boolean(item.equipmentId)}
-                onChange={event =>
-                  updateItem(item.key, {
-                    type: event.target.value as ItemType
-                  })
-                }
-                className={inputClass}
-              >
-                <option value="tool">
-                  Reusable Tool / Equipment
-                </option>
+                  </div>
 
-                <option value="consumable">
-                  Consumable Product
-                </option>
-              </select>
-            </label>
+                  <div className="text-right">
 
-            {item.equipmentId && (
-              <p className="text-xs text-app-muted">
-                Linked to the company equipment catalog.
-              </p>
-            )}
+                    <p className="text-xs text-app-muted">
+                      Estimated Cost
+                    </p>
 
-            {/* QUANTITY AND UNIT */}
+                    <p className="mt-1 text-lg font-semibold text-brand-primary">
 
-            <div className="grid gap-4 sm:grid-cols-2">
+                      {cost === null
+                        ? 'Not available'
+                        : money(cost)}
 
-              <label className={labelClass}>
-                Required Quantity
+                    </p>
+
+                  </div>
+
+                </div>
+
+              )}
+
+              {/* REQUIRED CHECKBOX */}
+
+              <label className="mt-4 flex items-center gap-3 rounded-lg bg-app-background p-3">
 
                 <input
-                  type="number"
-                  min="0.001"
-                  step="0.001"
-                  value={item.quantity}
+                  type="checkbox"
+                  checked={item.required}
                   onChange={event =>
                     updateItem(item.key, {
-                      quantity: event.target.value
+                      required: event.target.checked
                     })
                   }
-                  placeholder="As needed"
-                  className={inputClass}
+                  className="h-5 w-5 accent-brand-secondary"
                 />
+
+                <span className="text-sm font-medium text-app-text">
+                  Required for this service
+                </span>
+
               </label>
 
-              <label className={labelClass}>
-                Unit
+              {/* INSTRUCTIONS */}
 
-                <input
-                  value={item.unit}
+              <label className={`${labelClass} mt-4`}>
+
+                {isMaterial
+                  ? 'Material Usage Instructions'
+                  : 'Equipment Instructions'}
+
+                <textarea
+                  rows={3}
+                  value={item.instructions}
+                  placeholder="Preparation, usage or application instructions..."
                   onChange={event =>
                     updateItem(item.key, {
-                      unit: event.target.value
+                      instructions: event.target.value
                     })
                   }
-                  placeholder="Pads, bottles, towels..."
                   className={inputClass}
                 />
+
               </label>
 
-            </div>
+              {issue && !unitMismatch && (
 
-            {/* REQUIRED */}
+                <p className="mt-3 text-sm text-amber-800">
+                  {issue}
+                </p>
 
-            <label className="flex items-center gap-3 rounded-lg bg-app-background p-3">
-              <input
-                type="checkbox"
-                checked={item.required}
-                onChange={event =>
-                  updateItem(item.key, {
-                    required: event.target.checked
-                  })
-                }
-                className="h-5 w-5 accent-brand-secondary"
-              />
+              )}
 
-              <span className="text-sm font-medium text-app-text">
-                Required for this service
-              </span>
-            </label>
+            </article>
 
-            {/* INSTRUCTIONS */}
+          )
 
-            <label className={labelClass}>
-              Equipment Instructions
+        })}
 
-              <textarea
-                rows={3}
-                value={item.instructions}
-                onChange={event =>
-                  updateItem(item.key, {
-                    instructions: event.target.value
-                  })
-                }
-                placeholder="Additional equipment requirements or preparation instructions..."
-                className={inputClass}
-              />
-            </label>
+        {/* ADD CATALOG REQUIREMENT */}
 
-            <p className="text-xs text-app-muted">
-              Equipment reference images will be
-              supported in a future update.
-            </p>
+        <section className={cardClass}>
 
-          </article>
-        ))}
+          <h3 className="font-semibold text-app-text">
+            Add Requirement
+          </h3>
 
-        {/* CREATE NEW EQUIPMENT */}
+          <div className="mt-4 grid grid-cols-2 gap-2">
 
-        <button
-          type="button"
-          onClick={addEquipment}
-          className={`${secondaryButton} w-full`}
-        >
-          <Plus size={18} />
-          Create Equipment or Product
-        </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAddType('tool')
+                setSelectedCatalogId('')
+              }}
+              className={
+                addType === 'tool'
+                  ? primaryButton
+                  : secondaryButton
+              }
+            >
 
-        {/* ADD EXISTING EQUIPMENT */}
+              <Wrench size={18} />
+              Equipment
 
-        <label className={labelClass}>
-          Add Existing Equipment
+            </button>
 
-          <select
-            value=""
-            disabled={availableEquipment.length === 0}
-            onChange={event =>
-              addExistingEquipment(
-                event.target.value
-              )
-            }
-            className={inputClass}
-          >
-            <option value="">
-              {availableEquipment.length
-                ? 'Select from equipment catalog'
-                : 'No additional equipment available'}
-            </option>
+            <button
+              type="button"
+              onClick={() => {
+                setAddType('consumable')
+                setSelectedCatalogId('')
+              }}
+              className={
+                addType === 'consumable'
+                  ? primaryButton
+                  : secondaryButton
+              }
+            >
 
-            {availableEquipment.map(equipment => (
-              <option
-                key={equipment.id}
-                value={equipment.id}
-              >
-                {equipment.name}
+              <Package size={18} />
+              Materials
+
+            </button>
+
+          </div>
+
+          <label className={`${labelClass} mt-4`}>
+
+            Select from Inventory
+
+            <select
+              value={selectedCatalogId}
+              onChange={event =>
+                setSelectedCatalogId(event.target.value)
+              }
+              className={inputClass}
+            >
+
+              <option value="">
+
+                {availableCatalog.length > 0
+                  ? 'Select an item'
+                  : 'No additional items available'}
+
               </option>
-            ))}
-          </select>
-        </label>
+
+              {availableCatalog.map(item => (
+
+                <option
+                  key={item.id}
+                  value={item.id}
+                >
+
+                  {item.name}
+
+                  {item.type === 'consumable' && item.unit
+                    ? ` · ${item.unit}`
+                    : ''}
+
+                </option>
+
+              ))}
+
+            </select>
+
+          </label>
+
+          <button
+            type="button"
+            disabled={!selectedCatalogId || saving}
+            onClick={addItem}
+            className={`${primaryButton} mt-4 w-full`}
+          >
+
+            <Plus size={18} />
+
+            {addType === 'tool'
+              ? 'Add Equipment'
+              : 'Add Material'}
+
+          </button>
+
+          <p className="mt-3 text-xs text-app-muted">
+            New products and equipment are created
+            in Equipment Management.
+          </p>
+
+        </section>
 
       </fieldset>
 
       {/* ERROR MESSAGE */}
 
       {error && (
+
         <div
           role="alert"
           className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
         >
+
           <AlertCircle
             size={19}
             className="shrink-0"
           />
 
           {error}
+
         </div>
+
       )}
 
       {/* SUCCESS MESSAGE */}
 
       {message && (
+
         <div
           role="status"
           className="flex items-start gap-3 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-700"
         >
+
           <CheckCircle2
             size={19}
             className="shrink-0"
           />
 
           {message}
+
         </div>
+
       )}
 
       {/* SAVE CONFIGURATION */}
 
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-app-border pt-5">
+
         <p className="text-xs text-app-muted">
+
           {dirty
-            ? 'Unsaved equipment changes'
+            ? 'Unsaved requirement changes'
             : 'No unsaved changes'}
+
         </p>
 
         <button
           type="button"
-          disabled={saving || !dirty}
-          onClick={saveEquipment}
+          disabled={
+            saving ||
+            !dirty ||
+            reviewCount > 0
+          }
+          onClick={saveConfiguration}
           className={primaryButton}
         >
-          {saving
-            ? <LoaderCircle size={18} className="animate-spin" />
-            : <Save size={18} />}
 
           {saving && !publishing
+
+            ? <LoaderCircle
+                size={18}
+                className="animate-spin"
+              />
+
+            : <Save size={18} />
+
+          }
+
+          {saving && !publishing
+
             ? 'Saving...'
+
             : configuration.status === 'published' && dirty
+
               ? 'Save New Draft'
-              : 'Save Equipment Configuration'}
+
+              : 'Save Requirements'
+
+          }
+
         </button>
+
       </div>
 
-      {/* PUBLISH SERVICE CONFIGURATION */}
+      {/* PUBLISH CONFIGURATION */}
 
       <section className="space-y-3 rounded-xl border border-app-border bg-app-background p-4">
 
@@ -1075,13 +1765,27 @@ export default function ServiceEquipmentEditor({
         </h3>
 
         <p className="text-sm text-app-muted">
-          {configuration.status === 'published'
-            ? 'This version is published. Existing published requirements are retained.'
-            : dirty
-              ? 'Save your changes before publishing.'
-              : configuration.requirements.length === 0
-                ? 'Add and save at least one equipment item before publishing.'
-                : 'Approve the saved requirements for future appointment assignment.'}
+
+          {dirty
+
+            ? 'Save your changes before publishing.'
+
+            : configuration.status === 'published'
+
+              ? 'This version is published. Saved changes will create a new draft.'
+
+              : reviewCount > 0
+
+                ? 'Resolve the flagged requirements before publishing.'
+
+                : items.length === 0
+
+                  ? 'Add at least one requirement.'
+
+                  : 'Approve these requirements for future job assignments.'
+
+          }
+
         </p>
 
         <button
@@ -1090,28 +1794,48 @@ export default function ServiceEquipmentEditor({
           disabled={
             saving ||
             dirty ||
+            reviewCount > 0 ||
             configuration.status !== 'draft' ||
             !configuration.templateId ||
             !configuration.updatedAt ||
-            configuration.requirements.length === 0
+            items.length === 0
           }
           onClick={publishConfiguration}
         >
-          {publishing
-            ? <LoaderCircle size={18} className="animate-spin" />
-            : configuration.status === 'published'
-              ? <CheckCircle2 size={18} />
-              : <Upload size={18} />}
 
           {publishing
-            ? 'Publishing...'
+
+            ? <LoaderCircle
+                size={18}
+                className="animate-spin"
+              />
+
             : configuration.status === 'published'
+
+              ? <CheckCircle2 size={18} />
+
+              : <Upload size={18} />
+
+          }
+
+          {publishing
+
+            ? 'Publishing...'
+
+            : configuration.status === 'published'
+
               ? 'Published'
-              : 'Publish Service Configuration'}
+
+              : 'Publish Service Configuration'
+
+          }
+
         </button>
 
       </section>
 
     </div>
+
   )
+
 }
