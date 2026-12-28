@@ -1,26 +1,28 @@
-
-import { useRef, useState } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useRef
+} from 'react'
 
 import {
-  Sparkles,
-  CalendarDays,
-  CloudSun,
-  MapPin,
-  Award,
-  Users,
-  Wrench,
-  Clock,
-  Target,
   AlertTriangle,
-  CircleCheck,
+  CalendarDays,
+  CheckCircle2,
+  Clock,
   LoaderCircle,
-  Search,
+  Package,
   Plus,
-  Ship,
-  Wallet
+  RefreshCw,
+  Users,
+  Wrench
 } from 'lucide-react'
 
+import { supabase } from '../../lib/supabase'
 import { companyConfig } from '../../config/company'
+
+import { buildPlan } from './DailyPreparation'
+import { buildDraft } from './SupplyPickup'
 
 import {
   getPlanningConflicts
@@ -34,594 +36,2163 @@ import type {
   EmployeeOption
 } from '../../services/jobManagementService'
 
-type JobPlanningPanelProps = {
+// ==================================================
+// TYPES
+// ==================================================
+
+type Snapshot = Parameters<typeof buildPlan>[0]
+
+type PickupLine = {
+  action: 'pickup' | 'return' | 'refill'
+  asset: string | null
+  item: string
+  employee: string
+  quantity: number
+}
+
+export type JobPreparation = {
+
+  lead?: string | null
+
+  pickup?: {
+
+    context: string
+
+    date: string
+
+    serviceId: string
+
+    templateId: string | null
+
+    scheduledStart: string
+
+    durationMinutes: number
+
+    employees: string[]
+
+    lead: string
+
+    location: string
+
+    start: string
+
+    end: string
+
+    jobs: string[]
+
+    lines: PickupLine[]
+
+    replaceTrip?: string
+
+  }
+
+}
+
+type Trip = {
+  id: string
+  lead: string
+  leadName: string
+  location: string
+  locationName: string
+  date: string
+  start: string
+  end: string
+  status: 'scheduled' | 'in_progress'
+  jobs: string[]
+}
+
+type Preview = {
+  draftId: string
+  date: string
+  templateId: string | null
+  savedLead: string | null
+  snapshot: Snapshot
+  locations: {
+    id: string
+    name: string
+  }[]
+  trips: Trip[]
+}
+
+type Props = {
   companyId?: string
   jobId?: string
   assetId: string
+  serviceId: string
   scheduledStart: string
   durationMinutes: number
   employees: EmployeeOption[]
   selectedEmployeeIds: string[]
   onAddEmployee: (employeeId: string) => void
+  preparation: JobPreparation
+  onPreparationChange: (value: JobPreparation) => void
   demo?: boolean
   disabled?: boolean
 }
 
-type ReviewState =
-  | {
-      key: string
-      status: 'loading'
-    }
-  | {
-      key: string
-      status: 'error'
-      message: string
-    }
-  | {
-      key: string
-      status: 'ready'
-      conflicts: PlanningConflict[]
-      checkedAt: string
-    }
+// ==================================================
+// STYLING
+// ==================================================
 
-const futureModules = [
-  {
-    title: 'Weather',
-    description: 'Hourly forecasts and service-specific weather risks.',
-    icon: CloudSun
-  },
-  {
-    title: 'Geographic Efficiency',
-    description: 'Detailer starting areas, previous jobs and travel time.',
-    icon: MapPin
-  },
-  {
-    title: 'Employee Qualifications',
-    description: 'Required certifications and service-specific skills.',
-    icon: Award
-  },
-  {
-    title: 'Crew Compatibility',
-    description: 'Historical quality, teamwork and labor efficiency.',
-    icon: Users
-  },
-  {
-    title: 'Equipment Readiness',
-    description: 'Required tools, possession and serviceable condition.',
-    icon: Wrench
-  },
-  {
-    title: 'Estimated Duration',
-    description: 'Historical service times, vessel size and crew size.',
-    icon: Clock
-  },
-  {
-    title: 'Customer Flexibility',
-    description: 'Requested time windows, deadlines and subscriptions.',
-    icon: Target
-  },
-  {
-    title: 'Estimated Profitability',
-    description: 'Expected labor, mileage and material costs.',
-    icon: Wallet
-  }
-]
+const panel =
+  'min-w-0 space-y-4 rounded-xl border border-app-border bg-white p-4 sm:p-5'
 
-function formatDate(value: string) {
+const button =
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-app-border bg-white px-4 py-2 text-sm font-semibold disabled:opacity-50'
+
+const primary =
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-brand-primary px-4 py-3 text-sm font-semibold text-white disabled:opacity-50'
+
+const field =
+  'mt-1 w-full rounded-lg border border-app-border bg-white px-3 py-3 text-sm'
+
+const muted = 'text-sm text-app-muted'
+
+const timezone =
+  companyConfig.settings.timezone
+
+// ==================================================
+// FORMATTING
+// ==================================================
+
+function quantity(value: number) {
+
+  return Number(value).toLocaleString('en-US', {
+    maximumFractionDigits: 3
+  })
+
+}
+
+function time(value: string) {
+
+  return new Date(value).toLocaleTimeString('en-US', {
+    timeZone: timezone,
+    hour: 'numeric',
+    minute: '2-digit'
+  })
+
+}
+
+function date(value: string) {
+
   return new Date(value).toLocaleString('en-US', {
-    timeZone: companyConfig.settings.timezone,
+    timeZone: timezone,
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit'
   })
+
 }
+
+function describeAction(value: string) {
+
+  if (value === 'pickup') return 'Collect equipment'
+
+  if (value === 'return') return 'Return equipment'
+
+  return 'Refill material'
+
+}
+
+// ==================================================
+// SCHEDULING CONFLICT DISPLAY
+// ==================================================
 
 function ConflictCard({
   conflict
 }: {
   conflict: PlanningConflict
 }) {
+
   return (
+
     <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
 
-      <p className="text-xs font-semibold text-amber-900">
-        JOB #{conflict.jobNumber} · {conflict.assetName}
+      <p className="text-sm font-semibold text-amber-900">
+
+        JOB #{conflict.jobNumber}
+        {' · '}
+        {conflict.assetName}
+
+      </p>
+
+      <p className="mt-1 text-sm text-amber-800">
+
+        {conflict.serviceName}
+
       </p>
 
       <p className="mt-1 text-xs text-amber-800">
-        {conflict.serviceName}
-      </p>
 
-      <p className="mt-2 text-xs text-amber-800">
-        {formatDate(conflict.scheduledStart)}
+        {date(conflict.scheduledStart)}
+
         {' – '}
+
         {conflict.scheduledEnd
-          ? formatDate(conflict.scheduledEnd)
+
+          ? date(conflict.scheduledEnd)
+
           : 'End time unknown'}
+
       </p>
 
     </div>
+
   )
+
 }
+
+// ==================================================
+// MAIN JOB PLANNING PANEL
+// ==================================================
 
 export default function JobPlanningPanel({
   companyId,
   jobId,
   assetId,
+  serviceId,
   scheduledStart,
   durationMinutes,
   employees,
   selectedEmployeeIds,
   onAddEmployee,
+  preparation,
+  onPreparationChange,
   demo = false,
   disabled = false
-}: JobPlanningPanelProps) {
+}: Props) {
 
-  const [review, setReview] =
-    useState<ReviewState | null>(null)
+  const [preview, setPreview] =
+    useState<{
+      key: string
+      data: Preview
+    } | null>(null)
 
-  const requestId = useRef(0)
+  const [previewError, setPreviewError] =
+    useState('')
 
-  const reviewKey = JSON.stringify([
-    demo,
+  const [revision, setRevision] =
+    useState(0)
+
+  const [loading, setLoading] =
+    useState(false)
+
+  const [busy, setBusy] =
+    useState(false)
+
+  const [locationId, setLocationId] =
+    useState('')
+
+  const [pickupEmployee, setPickupEmployee] =
+    useState('')
+
+  const [start, setStart] =
+    useState('07:00')
+
+  const [end, setEnd] =
+    useState('07:30')
+
+  const [excluded, setExcluded] =
+    useState<string[]>([])
+
+  const [amounts, setAmounts] =
+    useState<Record<string, number>>({})
+
+  const [conflicts, setConflicts] =
+    useState<{
+      key: string
+      data: PlanningConflict[]
+    } | null>(null)
+
+  const [scheduleError, setScheduleError] =
+    useState('')
+
+  const [checking, setChecking] =
+    useState(false)
+
+  const scheduleRequest = useRef(0)
+
+  // ================================================
+  // REVIEW CONTEXT
+  // ================================================
+
+  const employeeKey =
+    [...selectedEmployeeIds].sort().join(',')
+
+  const context = JSON.stringify([
+
     companyId,
-    jobId,
+
+    jobId ?? null,
+
+    serviceId,
+
     scheduledStart,
+
+    durationMinutes,
+
+    employeeKey
+
+  ])
+
+  const scheduleKey = JSON.stringify([
+
+    companyId,
+
+    jobId,
+
+    scheduledStart,
+
     durationMinutes
+
   ])
 
   const validSchedule =
+
     Boolean(scheduledStart) &&
+
     Number.isFinite(Date.parse(scheduledStart)) &&
+
     Number.isInteger(durationMinutes) &&
+
     durationMinutes > 0
 
-  const currentReview =
-    review?.key === reviewKey ? review : null
+  const canPreview = Boolean(
 
-  const loading =
-    currentReview?.status === 'loading'
+    companyId &&
 
-  const results =
-    currentReview?.status === 'ready'
-      ? currentReview
+    serviceId &&
+
+    validSchedule &&
+
+    !demo
+
+  )
+
+  const current =
+
+    preview?.key === context
+
+      ? preview.data
+
       : null
 
-  const conflicts = results?.conflicts ?? []
+  // ================================================
+  // LOAD ACTUAL PREPARATION DATA
+  // ================================================
 
-  const employeeResults = employees.map(employee => ({
-    employee,
-    selected: selectedEmployeeIds.includes(employee.id),
-    conflicts: conflicts.filter(conflict =>
-      conflict.employeeIds.includes(employee.id)
+  useEffect(() => {
+
+    if (
+
+      !companyId ||
+
+      !serviceId ||
+
+      !validSchedule ||
+
+      demo
+
+    ) return
+
+    let active = true
+
+    async function load() {
+
+      setLoading(true)
+
+      setPreviewError('')
+
+      try {
+
+        const { data, error } =
+          await supabase.rpc(
+
+            'job_preparation_061',
+
+            {
+
+              c: companyId,
+
+              a: 'preview',
+
+              p: {
+
+                jobId: jobId ?? null,
+
+                serviceId,
+
+                scheduledStart,
+
+                durationMinutes,
+
+                employees: employeeKey
+
+                  ? employeeKey.split(',')
+
+                  : [],
+
+                timezone
+
+              }
+
+            }
+
+          )
+
+        if (error) {
+
+          throw new Error(error.message)
+
+        }
+
+        const result = data as Preview
+
+        if (
+
+          !result?.snapshot ||
+
+          !Array.isArray(result.snapshot.jobs) ||
+
+          !Array.isArray(result.snapshot.assets) ||
+
+          !Array.isArray(result.snapshot.materials) ||
+
+          !Array.isArray(result.locations) ||
+
+          !Array.isArray(result.trips)
+
+        ) {
+
+          throw new Error(
+            'Invalid job preparation response.'
+          )
+
+        }
+
+        if (active) {
+
+          setPreview({
+
+            key: context,
+
+            data: result
+
+          })
+
+        }
+
+      } catch (err) {
+
+        if (active) {
+
+          setPreview(null)
+
+          setPreviewError(
+
+            err instanceof Error
+
+              ? err.message
+
+              : 'Unable to load job preparation.'
+
+          )
+
+        }
+
+      } finally {
+
+        if (active) setLoading(false)
+
+      }
+
+    }
+
+    void load()
+
+    return () => {
+
+      active = false
+
+    }
+
+  }, [
+
+    companyId,
+
+    jobId,
+
+    serviceId,
+
+    scheduledStart,
+
+    durationMinutes,
+
+    employeeKey,
+
+    context,
+
+    validSchedule,
+
+    demo,
+
+    revision
+
+  ])
+
+  // ================================================
+  // ASSIGNED CREW AND LEAD
+  // ================================================
+
+  const selectedEmployees = employees.filter(
+    employee =>
+      selectedEmployeeIds.includes(employee.id)
+  )
+
+  const lead =
+
+    preparation.lead &&
+
+    selectedEmployeeIds.includes(preparation.lead)
+
+      ? preparation.lead
+
+      : current?.savedLead &&
+
+        selectedEmployeeIds.includes(current.savedLead)
+
+        ? current.savedLead
+
+        : selectedEmployeeIds.length === 1
+
+          ? selectedEmployeeIds[0]
+
+          : ''
+
+  const responsibleEmployee =
+
+    pickupEmployee || lead
+
+  const selectedLocation =
+
+    current?.locations.some(
+      location => location.id === locationId
     )
-  }))
 
-  const selectedConflicts = employeeResults.filter(
-    result => result.selected && result.conflicts.length > 0
+      ? locationId
+
+      : current?.locations.length === 1
+
+        ? current.locations[0].id
+
+        : ''
+
+  const pickupAlreadyApproved =
+
+    preparation.pickup?.context === context
+
+  const stalePickup = Boolean(
+
+    preparation.pickup &&
+
+    preparation.pickup.context !== context
+
   )
 
-  const vesselConflicts = conflicts.filter(
-    conflict => assetId && conflict.assetId === assetId
+  function clearPickup() {
+
+    if (preparation.pickup) {
+
+      onPreparationChange({
+
+        lead: preparation.lead
+
+      })
+
+    }
+
+  }
+
+  function refreshPreparation() {
+
+    clearPickup()
+
+    setExcluded([])
+
+    setAmounts({})
+
+    setRevision(previous => previous + 1)
+
+  }
+
+  // ================================================
+  // REUSE EXISTING DAILY PREPARATION CALCULATIONS
+  // ================================================
+
+  const plan = useMemo(() => {
+
+    if (!current) return null
+
+    return buildPlan(current.snapshot)
+
+  }, [current])
+
+  const plannedCrew = plan?.crews.find(
+
+    crew => crew.jobs.some(
+
+      entry =>
+        entry.job.id === current?.draftId
+
+    )
+
   )
 
-  const alternatives = employeeResults.filter(
-    result => !result.selected && result.conflicts.length === 0
+  const appointment = plannedCrew?.jobs.find(
+
+    entry =>
+      entry.job.id === current?.draftId
+
   )
 
-  const hasWarnings =
-    selectedConflicts.length > 0 ||
-    vesselConflicts.length > 0
+  // ================================================
+  // SAME CREW / SAME LEAD DAILY PICKUP
+  // ================================================
 
-  async function reviewSchedule() {
+  const pickupPlan = useMemo(() => {
 
-    if (!validSchedule || loading || disabled) return
+    if (!plan || !plannedCrew || !current) {
 
-    const id = ++requestId.current
+      return null
 
-    setReview({
-      key: reviewKey,
-      status: 'loading'
+    }
+
+    const groups = plan.crews.filter(crew => {
+
+      const belongsToCurrentCrew =
+        crew.id === plannedCrew.id
+
+      const sameLead = Boolean(
+
+        lead &&
+
+        crew.jobs.length &&
+
+        crew.jobs.every(entry =>
+
+          entry.job.crew.some(employee =>
+
+            employee.id === lead &&
+
+            employee.role === 'lead'
+
+          )
+
+        )
+
+      )
+
+      return belongsToCurrentCrew || sameLead
+
     })
+
+    return {
+
+      ...plan,
+
+      crews: groups.map(crew => ({
+
+        ...crew,
+
+        employees: [...crew.employees].sort(
+
+          (first, second) =>
+
+            Number(second.id === lead) -
+
+            Number(first.id === lead)
+
+        )
+
+      }))
+
+    }
+
+  }, [plan, plannedCrew, current, lead])
+
+  // ================================================
+  // EXISTING PICKUP CHECKLIST BUILDER
+  // ================================================
+
+  const draft = useMemo(() => {
+
+    if (
+
+      !pickupPlan ||
+
+      !current ||
+
+      !selectedLocation
+
+    ) return null
+
+    return buildDraft(
+
+      pickupPlan,
+
+      current.snapshot.materials,
+
+      selectedLocation,
+
+      'all'
+
+    )
+
+  }, [pickupPlan, current, selectedLocation])
+
+  const selectedLines =
+
+    draft?.lines.filter(
+
+      line => !excluded.includes(line.key)
+
+    ) ?? []
+
+  // ================================================
+  // EXISTING TRIPS
+  // ================================================
+
+  const associatedTrips =
+
+    current?.trips.filter(trip =>
+
+      trip.jobs.includes(current.draftId) ||
+
+      (
+
+        trip.date === current.date &&
+
+        trip.lead === responsibleEmployee
+
+      ) ||
+
+      trip.jobs.some(job =>
+
+        draft?.jobs.includes(job)
+
+      )
+
+    ) ?? []
+
+  const replaceableTrip =
+
+    associatedTrips.length === 1 &&
+
+    associatedTrips[0].status === 'scheduled' &&
+
+    associatedTrips[0].lead === responsibleEmployee &&
+
+    associatedTrips[0].date === current?.date &&
+
+    associatedTrips[0].jobs.every(
+
+      job => draft?.jobs.includes(job)
+
+    )
+
+      ? associatedTrips[0]
+
+      : null
+
+  const existingTripConflict =
+
+    associatedTrips.length > 0 &&
+
+    !replaceableTrip
+
+  // ================================================
+  // APPROVE PREPARATION IN THE JOB DRAFT
+  // ================================================
+
+  function approvePickup() {
+
+    if (
+
+      !current ||
+
+      !draft ||
+
+      !responsibleEmployee ||
+
+      !selectedLocation ||
+
+      !selectedLines.length ||
+
+      !lead ||
+
+      start >= end ||
+
+      existingTripConflict
+
+    ) return
+
+    if (replaceableTrip && !window.confirm(
+
+      'Replace the existing unstarted pickup with this updated checklist? No completed transactions will be changed.'
+
+    )) return
+
+    const lines: PickupLine[] = selectedLines.map(
+
+      line => ({
+
+        action: line.action,
+
+        asset: line.asset ?? null,
+
+        item: line.item,
+
+        employee: line.employee,
+
+        quantity:
+
+          line.action === 'refill'
+
+            ? amounts[line.key] ?? line.quantity
+
+            : 1
+
+      })
+
+    )
+
+    if (lines.some(line =>
+
+      !Number.isFinite(line.quantity) ||
+
+      line.quantity <= 0
+
+    )) return
+
+    onPreparationChange({
+
+      lead,
+
+      pickup: {
+
+        context,
+
+        date: current.date,
+
+        serviceId,
+
+        templateId: current.templateId,
+
+        scheduledStart,
+
+        durationMinutes,
+
+        employees: [...selectedEmployeeIds],
+
+        lead: responsibleEmployee,
+
+        location: selectedLocation,
+
+        start,
+
+        end,
+
+        jobs: draft.jobs,
+
+        lines,
+
+        replaceTrip: replaceableTrip?.id
+
+      }
+
+    })
+
+  }
+
+  // ================================================
+  // MANAGEMENT CANCELS AN UNSTARTED PICKUP
+  // ================================================
+
+  async function cancelPickup(trip: Trip) {
+
+    if (
+
+      !companyId ||
+
+      busy ||
+
+      trip.status !== 'scheduled'
+
+    ) return
+
+    if (!window.confirm(
+
+      `Cancel the entire scheduled pickup for ${trip.leadName}? This affects ${trip.jobs.length} appointment(s). Inventory will not be changed.`
+
+    )) return
+
+    setBusy(true)
+
+    setPreviewError('')
 
     try {
 
-      const data = await getPlanningConflicts({
-        companyId,
-        jobId,
-        scheduledStart,
-        durationMinutes,
-        demo
-      })
+      const { data, error } =
+        await supabase.rpc(
 
-      if (id !== requestId.current) return
+          'supply_pickup_058',
 
-      setReview({
-        key: reviewKey,
-        status: 'ready',
-        conflicts: data,
-        checkedAt: new Date().toISOString()
-      })
+          {
 
-    } catch (error) {
+            c: companyId,
 
-      if (id !== requestId.current) return
+            a: 'cancel',
 
-      setReview({
-        key: reviewKey,
-        status: 'error',
-        message: error instanceof Error
-          ? error.message
-          : 'Unable to review scheduling conflicts.'
-      })
+            p: {
+
+              trip: trip.id,
+
+              date: trip.date,
+
+              timezone
+
+            }
+
+          }
+
+        )
+
+      if (error) {
+
+        throw new Error(error.message)
+
+      }
+
+      if (data?.saved !== true) {
+
+        throw new Error(
+          'Cancellation could not be verified.'
+        )
+
+      }
+
+      refreshPreparation()
+
+    } catch (err) {
+
+      setPreviewError(
+
+        err instanceof Error
+
+          ? err.message
+
+          : 'Unable to cancel pickup.'
+
+      )
+
+    } finally {
+
+      setBusy(false)
+
     }
+
   }
 
+  // ================================================
+  // EXISTING SCHEDULE CONFLICT FUNCTIONALITY
+  // ================================================
+
+  async function reviewSchedule() {
+
+    if (!validSchedule || checking || disabled) return
+
+    const request = ++scheduleRequest.current
+
+    setChecking(true)
+
+    setScheduleError('')
+
+    try {
+
+      const result = await getPlanningConflicts({
+
+        companyId,
+
+        jobId,
+
+        scheduledStart,
+
+        durationMinutes,
+
+        demo
+
+      })
+
+      if (request !== scheduleRequest.current) return
+
+      setConflicts({
+
+        key: scheduleKey,
+
+        data: result
+
+      })
+
+    } catch (err) {
+
+      if (request !== scheduleRequest.current) return
+
+      setScheduleError(
+
+        err instanceof Error
+
+          ? err.message
+
+          : 'Unable to review the schedule.'
+
+      )
+
+    } finally {
+
+      if (request === scheduleRequest.current) {
+
+        setChecking(false)
+
+      }
+
+    }
+
+  }
+
+  const currentConflicts =
+
+    conflicts?.key === scheduleKey
+
+      ? conflicts.data
+
+      : null
+
+  const vesselConflicts =
+
+    currentConflicts?.filter(
+
+      conflict =>
+        assetId && conflict.assetId === assetId
+
+    ) ?? []
+
+  const crewConflicts =
+
+    currentConflicts?.filter(conflict =>
+
+      conflict.employeeIds.some(id =>
+
+        selectedEmployeeIds.includes(id)
+
+      )
+
+    ) ?? []
+
+  const availableCandidates = employees.filter(
+
+    employee =>
+
+      !selectedEmployeeIds.includes(employee.id) &&
+
+      Boolean(currentConflicts) &&
+
+      !currentConflicts?.some(conflict =>
+
+        conflict.employeeIds.includes(employee.id)
+
+      )
+
+  )
+
+  // ================================================
+  // PAGE
+  // ================================================
+
   return (
-    <aside className="space-y-4">
 
-      {/* Planning Header */}
+    <aside className="min-w-0 space-y-4">
 
-      <section className="overflow-hidden rounded-xl border border-app-border bg-white">
+      {/* JOB PLANNING HEADER */}
 
-        <div className="bg-brand-primary p-5 text-white">
+      <section className={panel}>
 
-          <div className="flex items-center gap-2">
-            <Sparkles size={22} />
+        <h2 className="text-lg font-bold">
 
-            <h2 className="text-lg font-semibold">
-              Job Planning
-            </h2>
-          </div>
+          Job Planning
 
-          <p className="mt-2 text-xs leading-relaxed text-white/75">
-            Review scheduling conditions and crew assignments
-            before confirming this appointment.
-          </p>
+        </h2>
 
-        </div>
+        <p className={muted}>
 
-        <div className="space-y-4 p-5">
+          Review your crew, service requirements
+          and storage preparation before saving.
 
-          <div className="flex items-center gap-2">
-
-            <CalendarDays
-              size={20}
-              className="text-brand-secondary"
-            />
-
-            <h3 className="font-semibold text-app-text">
-              Schedule Review
-            </h3>
-
-          </div>
-
-          <p className="text-sm text-app-muted">
-            {demo
-              ? 'Uses demonstration appointments only.'
-              : 'Checks existing company appointments and crew assignments.'}
-          </p>
-
-          <button
-            type="button"
-            onClick={reviewSchedule}
-            disabled={!validSchedule || loading || disabled}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-secondary px-4 py-3 text-sm font-semibold text-white transition hover:bg-brand-primary disabled:cursor-not-allowed disabled:opacity-50"
-          >
-
-            {loading
-              ? <LoaderCircle size={17} className="animate-spin" />
-              : <Search size={17} />}
-
-            {loading
-              ? 'Checking Schedule...'
-              : results
-                ? 'Refresh Schedule Review'
-                : 'Review Schedule'}
-
-          </button>
-
-          {!validSchedule && (
-            <p className="text-xs text-app-muted">
-              Enter an appointment date, start time and duration first.
-            </p>
-          )}
-
-          {validSchedule && !currentReview && (
-            <p className="text-xs text-app-muted">
-              Run a review to check this appointment.
-              Changing its time or duration requires a new review.
-            </p>
-          )}
-
-          {currentReview?.status === 'error' && (
-            <div
-              role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
-            >
-              {currentReview.message}
-            </div>
-          )}
-
-          {results && (
-
-            <div
-              className={`rounded-lg border p-3 ${
-                hasWarnings
-                  ? 'border-amber-200 bg-amber-50'
-                  : 'border-green-200 bg-green-50'
-              }`}
-            >
-
-              <div
-                className={`flex items-center gap-2 text-sm font-semibold ${
-                  hasWarnings
-                    ? 'text-amber-800'
-                    : 'text-green-800'
-                }`}
-              >
-
-                {hasWarnings
-                  ? <AlertTriangle size={18} />
-                  : <CircleCheck size={18} />}
-
-                {hasWarnings
-                  ? 'Scheduling conflicts found'
-                  : 'No recorded overlap found'}
-
-              </div>
-
-              <p className="mt-2 text-xs leading-relaxed text-app-muted">
-                This checks recorded appointment windows.
-                It does not confirm availability, travel time,
-                qualifications or equipment readiness.
-              </p>
-
-              <p className="mt-2 text-xs text-app-muted">
-                Last checked: {formatDate(results.checkedAt)}
-              </p>
-
-            </div>
-          )}
-
-        </div>
+        </p>
 
       </section>
 
-      {/* Selected Vessel Conflicts */}
+      {/* CREW LEAD */}
 
-      {results && vesselConflicts.length > 0 && (
+      <section className={panel}>
 
-        <section className="space-y-3 rounded-xl border border-amber-200 bg-white p-5">
+        <h3 className="flex items-center gap-2 font-semibold">
 
-          <h3 className="flex items-center gap-2 font-semibold text-amber-800">
-            <Ship size={19} />
-            Vessel Scheduling Conflict
-          </h3>
-
-          <p className="text-xs text-app-muted">
-            This vessel has another appointment during the requested window,
-            or an appointment with an unknown end time.
-          </p>
-
-          {vesselConflicts.map(conflict => (
-            <ConflictCard
-              key={conflict.jobId}
-              conflict={conflict}
-            />
-          ))}
-
-        </section>
-
-      )}
-
-      {/* Crew Review */}
-
-      {results && (
-
-        <section className="space-y-4 rounded-xl border border-app-border bg-white p-5">
-
-          <h3 className="flex items-center gap-2 font-semibold text-app-text">
-
-            <Users
-              size={20}
-              className="text-brand-secondary"
-            />
-
-            Crew Availability Review
-
-          </h3>
-
-          {selectedEmployeeIds.length === 0 && (
-            <p className="text-sm text-app-muted">
-              No crew members selected yet.
-            </p>
-          )}
-
-          {employeeResults
-            .filter(result => result.selected)
-            .map(result => (
-
-              <div
-                key={result.employee.id}
-                className="space-y-2 rounded-lg border border-app-border p-3"
-              >
-
-                <p className="text-sm font-semibold text-app-text">
-                  #{result.employee.employeeNumber}{' '}
-                  {result.employee.name}
-                </p>
-
-                {result.conflicts.length === 0 ? (
-
-                  <p className="flex items-center gap-1.5 text-xs font-medium text-green-700">
-                    <CircleCheck size={15} />
-                    No recorded overlap
-                  </p>
-
-                ) : (
-
-                  <>
-
-                    <p className="flex items-center gap-1.5 text-xs font-medium text-amber-700">
-                      <AlertTriangle size={15} />
-                      Possible scheduling conflict
-                    </p>
-
-                    {result.conflicts.map(conflict => (
-                      <ConflictCard
-                        key={conflict.jobId}
-                        conflict={conflict}
-                      />
-                    ))}
-
-                  </>
-
-                )}
-
-              </div>
-
-            ))}
-
-          {/* Alternative Candidates */}
-
-          <div className="border-t border-app-border pt-4">
-
-            <h4 className="text-sm font-semibold text-app-text">
-              Alternative Crew Candidates
-            </h4>
-
-            <p className="mt-1 text-xs text-app-muted">
-              Active employees without a recorded appointment overlap.
-              Skills and suitability have not yet been evaluated.
-            </p>
-
-            <div className="mt-3 space-y-2">
-
-              {alternatives.length === 0 && (
-                <p className="text-xs text-app-muted">
-                  No additional candidates found.
-                </p>
-              )}
-
-              {alternatives.map(result => (
-
-                <div
-                  key={result.employee.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-app-border p-3"
-                >
-
-                  <div>
-
-                    <p className="text-sm font-medium text-app-text">
-                      {result.employee.name}
-                    </p>
-
-                    <p className="mt-1 text-xs text-app-muted">
-                      #{result.employee.employeeNumber}
-                    </p>
-
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() =>
-                      onAddEmployee(result.employee.id)
-                    }
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md bg-app-background px-3 py-2 text-xs font-semibold text-brand-secondary hover:bg-blue-50 disabled:opacity-50"
-                  >
-                    <Plus size={14} />
-                    Add
-                  </button>
-
-                </div>
-
-              ))}
-
-            </div>
-
-          </div>
-
-        </section>
-
-      )}
-
-      {/* Future Intelligence Modules */}
-
-      <section className="rounded-xl border border-app-border bg-white p-5">
-
-        <h3 className="flex items-center gap-2 font-semibold text-app-text">
-
-          <Sparkles
-            size={19}
+          <Users
+            size={20}
             className="text-brand-secondary"
           />
 
-          Additional Intelligence
+          Crew Lead
 
         </h3>
 
-        <div className="mt-4 divide-y divide-app-border">
+        {!selectedEmployees.length ? (
 
-          {futureModules.map(module => (
+          <p className={muted}>
 
-            <div
-              key={module.title}
-              className="flex items-start gap-3 py-4 first:pt-0 last:pb-0"
+            Assign employees to this job first.
+
+          </p>
+
+        ) : (
+
+          <>
+
+            <select
+              aria-label="Crew lead"
+              className={field}
+              value={lead}
+              disabled={disabled}
+              onChange={event => {
+
+                onPreparationChange({
+
+                  lead: event.target.value || null
+
+                })
+
+                setPickupEmployee('')
+
+                setExcluded([])
+
+                setAmounts({})
+
+              }}
             >
 
-              <div className="rounded-lg bg-app-background p-2">
+              <option value="">
 
-                <module.icon
-                  size={19}
-                  className="text-brand-secondary"
-                />
+                Select crew lead
 
-              </div>
+              </option>
 
-              <div className="min-w-0">
+              {selectedEmployees.map(employee => (
 
-                <h4 className="text-sm font-semibold text-app-text">
-                  {module.title}
-                </h4>
+                <option
+                  key={employee.id}
+                  value={employee.id}
+                >
 
-                <p className="mt-1 text-xs leading-relaxed text-app-muted">
-                  {module.description}
+                  #{employee.employeeNumber}
+                  {' '}
+                  {employee.name}
+
+                </option>
+
+              ))}
+
+            </select>
+
+            {selectedEmployees.length > 1 &&
+              !lead && (
+
+                <p className="text-sm text-amber-700">
+
+                  A crew lead is required when multiple
+                  employees are assigned.
+
                 </p>
 
-                <span className="mt-2 inline-block rounded-md bg-app-background px-2 py-1 text-[11px] text-app-muted">
-                  Awaiting data integration
-                </span>
+              )}
 
-              </div>
+            {lead && (
+
+              <p className="flex items-center gap-2 text-sm text-emerald-700">
+
+                <CheckCircle2 size={17} />
+
+                Crew lead selected
+
+              </p>
+
+            )}
+
+          </>
+
+        )}
+
+      </section>
+
+      {/* EXISTING SCHEDULE REVIEW */}
+
+      <section className={panel}>
+
+        <h3 className="flex items-center gap-2 font-semibold">
+
+          <CalendarDays
+            size={20}
+            className="text-brand-secondary"
+          />
+
+          Schedule Review
+
+        </h3>
+
+        <button
+          type="button"
+          className={button}
+          disabled={
+            disabled ||
+            !validSchedule ||
+            checking
+          }
+          onClick={() => void reviewSchedule()}
+        >
+
+          <RefreshCw
+            size={17}
+            className={checking ? 'animate-spin' : ''}
+          />
+
+          {checking
+            ? 'Checking Schedule...'
+            : 'Review Schedule'}
+
+        </button>
+
+        {scheduleError && (
+
+          <p className="text-sm text-red-700">
+
+            {scheduleError}
+
+          </p>
+
+        )}
+
+        {currentConflicts && (
+
+          <>
+
+            {!vesselConflicts.length &&
+              !crewConflicts.length ? (
+
+                <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">
+
+                  No recorded appointment overlap.
+
+                </p>
+
+              ) : (
+
+                <div className="space-y-2">
+
+                  <p className="flex items-center gap-2 text-sm font-semibold text-amber-700">
+
+                    <AlertTriangle size={17} />
+
+                    Scheduling conflicts found
+
+                  </p>
+
+                  {Array.from(new Map(
+
+                    [...vesselConflicts, ...crewConflicts]
+
+                      .map(conflict => [
+
+                        conflict.jobId,
+
+                        conflict
+
+                      ] as const)
+
+                  ).values()).map(conflict => (
+
+                    <ConflictCard
+                      key={conflict.jobId}
+                      conflict={conflict}
+                    />
+
+                  ))}
+
+                </div>
+
+              )}
+
+            {availableCandidates.length > 0 && (
+
+              <details className="border-t border-app-border pt-3">
+
+                <summary className="cursor-pointer text-sm font-semibold">
+
+                  Available crew alternatives
+
+                </summary>
+
+                <div className="mt-3 space-y-2">
+
+                  {availableCandidates.map(employee => (
+
+                    <div
+                      key={employee.id}
+                      className="flex items-center justify-between gap-2"
+                    >
+
+                      <span className="text-sm">
+
+                        #{employee.employeeNumber}
+                        {' '}
+                        {employee.name}
+
+                      </span>
+
+                      <button
+                        type="button"
+                        className={button}
+                        disabled={disabled}
+                        onClick={() =>
+
+                          onAddEmployee(employee.id)
+
+                        }
+                      >
+
+                        <Plus size={15} />
+
+                        Add
+
+                      </button>
+
+                    </div>
+
+                  ))}
+
+                </div>
+
+              </details>
+
+            )}
+
+            <p className="text-xs text-app-muted">
+
+              Checks recorded appointments, not confirmed
+              availability or travel time.
+
+            </p>
+
+          </>
+
+        )}
+
+      </section>
+
+      {/* REAL EQUIPMENT AND MATERIAL REQUIREMENTS */}
+
+      <section className={panel}>
+
+        <div className="flex items-center justify-between gap-2">
+
+          <h3 className="flex items-center gap-2 font-semibold">
+
+            <Wrench
+              size={20}
+              className="text-brand-secondary"
+            />
+
+            Equipment & Materials
+
+          </h3>
+
+          <button
+            type="button"
+            aria-label="Refresh preparation"
+            className={button}
+            disabled={
+              disabled ||
+              loading ||
+              !canPreview
+            }
+            onClick={refreshPreparation}
+          >
+
+            <RefreshCw
+              size={16}
+              className={loading ? 'animate-spin' : ''}
+            />
+
+          </button>
+
+        </div>
+
+        {!canPreview && (
+
+          <p className={muted}>
+
+            Select a service and appointment time to
+            calculate preparation requirements.
+
+          </p>
+
+        )}
+
+        {previewError && (
+
+          <p
+            role="alert"
+            className="rounded-lg bg-red-50 p-3 text-sm text-red-700"
+          >
+
+            {previewError}
+
+          </p>
+
+        )}
+
+        {loading && !current && (
+
+          <div className="flex items-center gap-2 text-sm text-app-muted">
+
+            <LoaderCircle
+              size={18}
+              className="animate-spin"
+            />
+
+            Checking service requirements...
+
+          </div>
+
+        )}
+
+        {appointment && (
+
+          <>
+
+            {!appointment.job.configured && (
+
+              <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+
+                No published service workflow is assigned.
+
+                Review Services & Pricing.
+
+              </p>
+
+            )}
+
+            {appointment.job.configured &&
+              appointment.lines.length === 0 && (
+
+                <p className={muted}>
+
+                  No equipment or materials configured
+                  for this service.
+
+                </p>
+
+              )}
+
+            {appointment.lines.map(line => (
+
+              <article
+                key={line.id}
+                className="space-y-2 rounded-lg bg-app-background p-3"
+              >
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+
+                  <strong className="text-sm">
+
+                    {line.name}
+
+                  </strong>
+
+                  <span className={
+
+                    'text-xs font-semibold ' +
+
+                    (
+
+                      line.review || line.missing > 0
+
+                        ? 'text-red-700'
+
+                        : line.pickup > 0
+
+                          ? 'text-amber-700'
+
+                          : 'text-emerald-700'
+
+                    )
+
+                  }>
+
+                    {line.review
+
+                      ? 'Review'
+
+                      : line.optional
+
+                        ? 'Optional'
+
+                        : line.missing > 0
+
+                          ? 'Shortage'
+
+                          : line.pickup > 0
+
+                            ? 'Pickup required'
+
+                            : 'Covered'}
+
+                  </span>
+
+                </div>
+
+                <p className={muted}>
+
+                  {quantity(line.required)}
+                  {' '}
+                  {line.unit}
+                  {' required'}
+
+                </p>
+
+                {!line.review && (
+
+                  <div className="grid grid-cols-3 gap-2 text-sm">
+
+                    <div>
+
+                      <p className="text-xs text-app-muted">
+
+                        Crew held
+
+                      </p>
+
+                      <strong>
+
+                        {quantity(line.held)}
+
+                      </strong>
+
+                    </div>
+
+                    <div>
+
+                      <p className="text-xs text-app-muted">
+
+                        Collect
+
+                      </p>
+
+                      <strong>
+
+                        {quantity(line.pickup)}
+
+                      </strong>
+
+                    </div>
+
+                    <div>
+
+                      <p className="text-xs text-app-muted">
+
+                        Missing
+
+                      </p>
+
+                      <strong>
+
+                        {quantity(line.missing)}
+
+                      </strong>
+
+                    </div>
+
+                  </div>
+
+                )}
+
+                {line.review && (
+
+                  <p className="text-xs text-amber-800">
+
+                    {line.review}
+
+                  </p>
+
+                )}
+
+                {line.assets.map(asset => (
+
+                  <p
+                    key={asset.id}
+                    className="text-xs text-app-muted"
+                  >
+
+                    {asset.name}
+                    {' · '}
+                    {asset.code}
+                    {' · '}
+                    {asset.employeeName ||
+                      asset.locationName ||
+                      'Location unknown'}
+
+                  </p>
+
+                ))}
+
+              </article>
+
+            ))}
+
+            {appointment.unused.length > 0 && (
+
+              <details className="rounded-lg border border-app-border p-3">
+
+                <summary className="cursor-pointer text-sm font-semibold">
+
+                  Not required for this job
+
+                </summary>
+
+                <div className="mt-2 space-y-1">
+
+                  {appointment.unused.map((name, index) => (
+
+                    <p
+                      key={`${name}-${index}`}
+                      className={muted}
+                    >
+
+                      {name}
+
+                    </p>
+
+                  ))}
+
+                </div>
+
+                <p className="mt-2 text-xs text-app-muted">
+
+                  These items may still be needed
+                  for another appointment today.
+
+                </p>
+
+              </details>
+
+            )}
+
+          </>
+
+        )}
+
+      </section>
+
+      {/* STORAGE VISIT */}
+
+      {current && selectedEmployees.length > 0 && (
+
+        <section className={panel}>
+
+          <h3 className="flex items-center gap-2 font-semibold">
+
+            <Package
+              size={20}
+              className="text-brand-secondary"
+            />
+
+            Storage Preparation
+
+          </h3>
+
+          {associatedTrips.map(trip => (
+
+            <div
+              key={trip.id}
+              className="space-y-2 rounded-lg border border-app-border p-3"
+            >
+
+              <p className="text-sm font-semibold">
+
+                {trip.leadName}
+                {' · '}
+                {trip.locationName}
+
+              </p>
+
+              <p className={muted}>
+
+                {trip.date}
+                {' · '}
+                {time(trip.start)}
+                {' – '}
+                {time(trip.end)}
+
+              </p>
+
+              <p className="text-xs capitalize text-app-muted">
+
+                {trip.status.replace(/_/g, ' ')}
+                {' · '}
+                {trip.jobs.length} appointment(s)
+
+              </p>
+
+              {trip.status === 'scheduled' && (
+
+                <button
+                  type="button"
+                  className={button}
+                  disabled={disabled || busy}
+                  onClick={() => void cancelPickup(trip)}
+                >
+
+                  Cancel Existing Pickup
+
+                </button>
+
+              )}
 
             </div>
 
           ))}
 
-        </div>
+          <label className="block text-sm font-semibold">
 
-      </section>
+            Pickup Employee
 
-      {/* Management Control */}
+            <select
+              className={field}
+              value={responsibleEmployee}
+              disabled={disabled || busy}
+              onChange={event => {
 
-      <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                clearPickup()
 
-        <p className="text-xs font-semibold text-blue-900">
-          Management Approval Required
-        </p>
+                setPickupEmployee(event.target.value)
 
-        <p className="mt-2 text-xs leading-relaxed text-blue-800">
-          Planning suggestions do not automatically change
-          appointments or crew assignments. Adding a detailer
-          updates the form only. Management must review
-          and save the appointment.
-        </p>
+              }}
+            >
 
-      </div>
+              <option value="">
+
+                Select responsible employee
+
+              </option>
+
+              {employees.map(employee => (
+
+                <option
+                  key={employee.id}
+                  value={employee.id}
+                >
+
+                  #{employee.employeeNumber}
+                  {' '}
+                  {employee.name}
+
+                  {employee.id === lead
+                    ? ' (Crew lead)'
+                    : ''}
+
+                </option>
+
+              ))}
+
+            </select>
+
+          </label>
+
+          <label className="block text-sm font-semibold">
+
+            Storage Location
+
+            <select
+              className={field}
+              value={selectedLocation}
+              disabled={disabled || busy}
+              onChange={event => {
+
+                clearPickup()
+
+                setLocationId(event.target.value)
+
+                setExcluded([])
+
+                setAmounts({})
+
+              }}
+            >
+
+              <option value="">
+
+                Select location
+
+              </option>
+
+              {current.locations.map(location => (
+
+                <option
+                  key={location.id}
+                  value={location.id}
+                >
+
+                  {location.name}
+
+                </option>
+
+              ))}
+
+            </select>
+
+          </label>
+
+          <div className="grid grid-cols-2 gap-3">
+
+            <label className="block text-sm font-semibold">
+
+              Start
+
+              <input
+                type="time"
+                className={field}
+                value={start}
+                disabled={disabled || busy}
+                onChange={event => {
+
+                  clearPickup()
+
+                  setStart(event.target.value)
+
+                }}
+              />
+
+            </label>
+
+            <label className="block text-sm font-semibold">
+
+              End
+
+              <input
+                type="time"
+                className={field}
+                value={end}
+                disabled={disabled || busy}
+                onChange={event => {
+
+                  clearPickup()
+
+                  setEnd(event.target.value)
+
+                }}
+              />
+
+            </label>
+
+          </div>
+
+          {draft && (
+
+            <>
+
+              <p className={muted}>
+
+                Preparation covers {draft.jobs.length}
+                {' '}
+                appointment(s) for the selected crew or lead.
+
+              </p>
+
+              {!draft.lines.length && (
+
+                <p className="rounded-lg bg-app-background p-3 text-sm">
+
+                  No pickup tasks identified at
+                  this location.
+
+                </p>
+
+              )}
+
+              {draft.lines.map(line => {
+
+                const checked =
+                  !excluded.includes(line.key)
+
+                return (
+
+                  <div
+                    key={line.key}
+                    className="space-y-2 rounded-lg border border-app-border p-3"
+                  >
+
+                    <label className="flex cursor-pointer items-start gap-3">
+
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={disabled || busy}
+                        className="mt-1 h-5 w-5 shrink-0 accent-[#087C8C]"
+                        onChange={event => {
+
+                          clearPickup()
+
+                          setExcluded(previous =>
+
+                            event.target.checked
+
+                              ? previous.filter(
+                                  key => key !== line.key
+                                )
+
+                              : [...previous, line.key]
+
+                          )
+
+                        }}
+                      />
+
+                      <span>
+
+                        <strong className="block text-sm">
+
+                          {line.name}
+
+                        </strong>
+
+                        <span className="text-xs text-app-muted">
+
+                          {describeAction(line.action)}
+
+                          {' · '}
+
+                          {employees.find(
+
+                            employee =>
+                              employee.id === line.employee
+
+                          )?.name || 'Crew member'}
+
+                        </span>
+
+                      </span>
+
+                    </label>
+
+                    {line.action === 'refill' && checked && (
+
+                      <label className="block text-xs font-semibold">
+
+                        Quantity ({line.unit})
+
+                        <input
+                          type="number"
+                          min={0.001}
+                          max={line.maximum}
+                          step={0.001}
+                          className={field}
+                          value={
+                            amounts[line.key] ??
+                            line.quantity
+                          }
+                          disabled={disabled || busy}
+                          onChange={event => {
+
+                            clearPickup()
+
+                            setAmounts(previous => ({
+
+                              ...previous,
+
+                              [line.key]: Number(
+                                event.target.value
+                              )
+
+                            }))
+
+                          }}
+                        />
+
+                      </label>
+
+                    )}
+
+                  </div>
+
+                )
+
+              })}
+
+              {draft.warnings.map((warning, index) => (
+
+                <p
+                  key={index}
+                  className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800"
+                >
+
+                  {warning}
+
+                </p>
+
+              ))}
+
+            </>
+
+          )}
+
+          {existingTripConflict && (
+
+            <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+
+              An existing pickup overlaps this preparation.
+
+              Review it before approving another trip.
+
+            </p>
+
+          )}
+
+          {stalePickup && (
+
+            <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+
+              The appointment changed after preparation
+              was approved. Review the revised checklist.
+
+            </p>
+
+          )}
+
+          {pickupAlreadyApproved ? (
+
+            <div className="space-y-3 rounded-lg bg-emerald-50 p-4">
+
+              <p className="flex items-center gap-2 text-sm font-semibold text-emerald-800">
+
+                <CheckCircle2 size={19} />
+
+                Preparation Approved
+
+              </p>
+
+              <p className="text-sm text-emerald-800">
+
+                {preparation.pickup?.lines.length}
+                {' '}
+                tasks will be saved with this appointment.
+
+              </p>
+
+              <button
+                type="button"
+                className={button}
+                disabled={disabled}
+                onClick={clearPickup}
+              >
+
+                Remove Planned Pickup
+
+              </button>
+
+            </div>
+
+          ) : (
+
+            <>
+
+              <button
+                type="button"
+                className={primary}
+                disabled={
+
+                  disabled ||
+
+                  busy ||
+
+                  loading ||
+
+                  !lead ||
+
+                  !responsibleEmployee ||
+
+                  !selectedLocation ||
+
+                  !selectedLines.length ||
+
+                  start >= end ||
+
+                  existingTripConflict ||
+
+                  selectedLines.some(line =>
+
+                    line.action === 'refill' &&
+
+                    (
+
+                      (amounts[line.key] ?? line.quantity) <= 0 ||
+
+                      (amounts[line.key] ?? line.quantity) >
+                        line.maximum
+
+                    )
+
+                  )
+
+                }
+                onClick={approvePickup}
+              >
+
+                <Clock size={18} />
+
+                {replaceableTrip
+
+                  ? 'Approve Updated Pickup'
+
+                  : 'Include Pickup in Job'}
+
+              </button>
+
+              <p className="text-xs text-app-muted">
+
+                The storage visit and checklist are saved
+                when you save the appointment.
+
+              </p>
+
+            </>
+
+          )}
+
+        </section>
+
+      )}
 
     </aside>
+
   )
+
 }

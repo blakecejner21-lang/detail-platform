@@ -1,5 +1,4 @@
-
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 
 import {
@@ -27,6 +26,10 @@ import {
 
 import JobPlanningPanel from '../../components/admin/JobPlanningPanel'
 
+import type {
+  JobPreparation
+} from '../../components/admin/JobPlanningPanel'
+
 import { companyConfig } from '../../config/company'
 
 import {
@@ -42,6 +45,10 @@ import type {
   ServiceQuote
 } from '../../services/jobManagementService'
 
+// ==================================================
+// TYPES
+// ==================================================
+
 type Props = {
   companyId?: string
   demo?: boolean
@@ -56,7 +63,12 @@ type QuoteResult =
   | { key: string; quote: ServiceQuote }
   | { key: string; error: string }
 
-const timezone = companyConfig.settings.timezone
+// ==================================================
+// STYLING
+// ==================================================
+
+const timezone =
+  companyConfig.settings.timezone
 
 const cardClass =
   'rounded-xl border border-app-border bg-white p-5 sm:p-6'
@@ -73,6 +85,10 @@ const primaryButton =
 const secondaryButton =
   'inline-flex items-center justify-center gap-2 rounded-lg border border-app-border bg-white px-4 py-3 text-sm font-medium text-app-text hover:bg-app-background disabled:opacity-50'
 
+// ==================================================
+// FORMATTING
+// ==================================================
+
 function formatMoney(cents: number) {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -81,7 +97,6 @@ function formatMoney(cents: number) {
 }
 
 function toCompanyLocal(value: string): string {
-
   if (!value) return ''
 
   const date = new Date(value)
@@ -104,12 +119,7 @@ function toCompanyLocal(value: string): string {
   return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
 }
 
-// Interpret the appointment in the company's timezone,
-// regardless of the computer's local timezone.
-// Reject ambiguous or nonexistent daylight-saving times.
-
 function toUtcDate(value: string): string | null {
-
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
     return null
   }
@@ -121,7 +131,6 @@ function toUtcDate(value: string): string | null {
   const offsets = new Set<number>()
 
   for (const hours of [-24, 0, 24]) {
-
     const sample = naive + hours * 60 * 60 * 1000
 
     const local = toCompanyLocal(
@@ -133,7 +142,6 @@ function toUtcDate(value: string): string | null {
     if (Number.isFinite(interpreted)) {
       offsets.add(interpreted - sample)
     }
-
   }
 
   const matches = Array.from(offsets)
@@ -158,6 +166,18 @@ function formatAppointment(value: string) {
   })
 }
 
+function facilityLabel(value: boolean | null) {
+  return value === null
+    ? 'Not recorded'
+    : value
+      ? 'Yes'
+      : 'No'
+}
+
+// ==================================================
+// REUSABLE COMPONENTS
+// ==================================================
+
 function Section({
   title,
   icon,
@@ -171,13 +191,11 @@ function Section({
     <section className={cardClass}>
 
       <h2 className="flex items-center gap-3 text-lg font-semibold text-app-text">
-
         <span className="text-brand-secondary">
           {icon}
         </span>
 
         {title}
-
       </h2>
 
       <div className="mt-5 space-y-5">
@@ -193,7 +211,6 @@ function ErrorNotice({
 }: {
   message: string
 }) {
-
   if (!message) return null
 
   return (
@@ -220,6 +237,7 @@ function NotesField({
 }) {
   return (
     <label className={labelClass}>
+
       {label}
 
       <textarea
@@ -231,16 +249,31 @@ function NotesField({
         placeholder={placeholder}
         className={fieldClass}
       />
+
     </label>
   )
 }
 
-function facilityLabel(value: boolean | null) {
-  return value === null
-    ? 'Not recorded'
-    : value
-      ? 'Yes'
-      : 'No'
+function SummaryField({
+  label,
+  value
+}: {
+  label: string
+  value: ReactNode
+}) {
+  return (
+    <div>
+
+      <p className="text-xs text-app-muted">
+        {label}
+      </p>
+
+      <p className="mt-1 whitespace-pre-wrap break-words text-sm font-medium text-app-text">
+        {value}
+      </p>
+
+    </div>
+  )
 }
 
 // ==================================================
@@ -259,32 +292,56 @@ function JobForm({
 
   const navigate = useNavigate()
 
-  const basePath = demo
-    ? '/demo/admin'
-    : '/admin'
+  const basePath =
+    demo ? '/demo/admin' : '/admin'
 
-  const jobsPath = `${basePath}/jobs`
+  const jobsPath =
+    `${basePath}/jobs`
+
+  // ==================================================
+  // FORM STATE
+  // ==================================================
 
   const [draft, setDraft] =
     useState<JobDraft>(data.draft)
 
-  const [startTime, setStartTime] = useState(
-    toCompanyLocal(data.draft.scheduledStart)
-  )
+  const [startTime, setStartTime] =
+    useState(
+      toCompanyLocal(data.draft.scheduledStart)
+    )
 
-  const [duration, setDuration] = useState(
-    data.draft.durationMinutes !== null
-      ? String(data.draft.durationMinutes)
-      : ''
-  )
+  const [duration, setDuration] =
+    useState(
+      data.draft.durationMinutes !== null
+        ? String(data.draft.durationMinutes)
+        : ''
+    )
 
-  const [quoteRevision, setQuoteRevision] = useState(0)
+  const [quoteRevision, setQuoteRevision] =
+    useState(0)
 
   const [quoteResult, setQuoteResult] =
     useState<QuoteResult | null>(null)
 
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const [saving, setSaving] =
+    useState(false)
+
+  const [error, setError] =
+    useState('')
+
+  const submissionLock =
+    useRef(false)
+
+  // ==================================================
+  // 49.8P.3 - CONNECTED CREW PREPARATION
+  // ==================================================
+
+  const [preparation, setPreparation] =
+    useState<JobPreparation>({})
+
+  // ==================================================
+  // EXISTING APPOINTMENT STATE
+  // ==================================================
 
   const editing = Boolean(jobId)
 
@@ -330,7 +387,8 @@ function JobForm({
     durationNumber > 0 &&
     durationNumber <= 2147483647
 
-  const scheduledStartUtc = toUtcDate(startTime)
+  const scheduledStartUtc =
+    toUtcDate(startTime)
 
   const estimatedEnd =
     scheduledStartUtc && validDuration
@@ -342,6 +400,10 @@ function JobForm({
 
   const legacyJob =
     editing && !data.draft.serviceId
+
+  // ==================================================
+  // SERVICE PRICING
+  // ==================================================
 
   const quoteKey = JSON.stringify([
     companyId,
@@ -378,10 +440,7 @@ function JobForm({
     shouldQuote &&
     quoteResult?.key !== quoteKey
 
-  // Recalculate whenever the vessel or service changes.
-
   useEffect(() => {
-
     if (
       !shouldQuote ||
       !companyId ||
@@ -398,17 +457,14 @@ function JobForm({
       jobId ?? null
     )
       .then(result => {
-
         if (active) {
           setQuoteResult({
             key: quoteKey,
             quote: result
           })
         }
-
       })
       .catch(err => {
-
         if (active) {
           setQuoteResult({
             key: quoteKey,
@@ -417,13 +473,11 @@ function JobForm({
               : 'Unable to calculate service pricing.'
           })
         }
-
       })
 
     return () => {
       active = false
     }
-
   }, [
     shouldQuote,
     companyId,
@@ -432,6 +486,10 @@ function JobForm({
     jobId,
     quoteKey
   ])
+
+  // ==================================================
+  // UPDATE APPOINTMENT
+  // ==================================================
 
   function updateDraft<K extends keyof JobDraft>(
     key: K,
@@ -444,7 +502,6 @@ function JobForm({
   }
 
   function selectVessel(id: string) {
-
     const vessel = data.vessels.find(
       item => item.id === id
     )
@@ -453,6 +510,7 @@ function JobForm({
 
     setDraft(previous => ({
       ...previous,
+
       assetId: id,
 
       serviceLocation:
@@ -461,16 +519,11 @@ function JobForm({
       accessInstructions:
         vessel?.accessInstructions ?? '',
 
-      // Avoid carrying customer-specific instructions
-      // across to a different vessel.
-
       customerInstructions: ''
     }))
-
   }
 
   function selectService(id: string) {
-
     const service = data.services.find(
       item => item.id === id
     )
@@ -479,26 +532,30 @@ function JobForm({
 
     setDraft(previous => ({
       ...previous,
+
       serviceId: id,
       serviceName: service?.name ?? ''
     }))
-
   }
 
-  function addEmployee(id: string) {
+  // ==================================================
+  // CREW MANAGEMENT
+  // ==================================================
 
-    if (locked || saving) return
+  function addEmployee(id: string) {
+    if (locked || saving || submissionLock.current) return
 
     setDraft(previous => ({
       ...previous,
+
       employeeIds: Array.from(
         new Set([...previous.employeeIds, id])
       )
     }))
-
   }
 
   function toggleEmployee(id: string) {
+    if (locked || saving) return
 
     setDraft(previous => ({
       ...previous,
@@ -509,23 +566,28 @@ function JobForm({
           )
         : [...previous.employeeIds, id]
     }))
-
   }
 
   function refreshQuote() {
-
     setError('')
     setQuoteRevision(previous => previous + 1)
-
   }
+
+  // ==================================================
+  // SAVE THE APPOINTMENT AND PREPARATION
+  // ==================================================
 
   async function handleSubmit(
     event: FormEvent<HTMLFormElement>
   ) {
-
     event.preventDefault()
 
-    if (demo || locked || saving) return
+    if (
+      demo ||
+      locked ||
+      saving ||
+      submissionLock.current
+    ) return
 
     setError('')
 
@@ -580,7 +642,9 @@ function JobForm({
     }
 
     if (!draft.serviceLocation.trim()) {
-      setError('Enter the appointment service location.')
+      setError(
+        'Enter the appointment service location.'
+      )
       return
     }
 
@@ -591,21 +655,39 @@ function JobForm({
       return
     }
 
+    if (
+      preparation.lead &&
+      !draft.employeeIds.includes(preparation.lead)
+    ) {
+      setError(
+        'The selected crew lead must be assigned to this appointment.'
+      )
+      return
+    }
+
+    submissionLock.current = true
     setSaving(true)
 
     try {
 
       const id = await saveJob(
         companyId,
+
         jobId ?? null,
+
         {
           ...draft,
+
           serviceName: quote.serviceName,
           priceCents: quote.priceCents,
           scheduledStart: scheduledStartUtc,
           durationMinutes: durationNumber
         },
-        quote
+
+        quote,
+
+        // Existing lead and collection changes
+        preparation
       )
 
       navigate(`${jobsPath}/${id}`, {
@@ -620,25 +702,35 @@ function JobForm({
           : 'Unable to save appointment.'
       )
 
+      submissionLock.current = false
+
     } finally {
+
       setSaving(false)
+
     }
   }
+
+  // ==================================================
+  // PAGE
+  // ==================================================
 
   return (
     <div className="space-y-6">
 
-      {/* Header */}
-
       <Link
-        to={jobId
-          ? `${jobsPath}/${jobId}`
-          : jobsPath}
+        to={
+          jobId
+            ? `${jobsPath}/${jobId}`
+            : jobsPath
+        }
         className="inline-flex items-center gap-2 text-sm font-medium text-app-muted hover:text-brand-secondary"
       >
         <ArrowLeft size={17} />
         {editing ? 'Back to Job' : 'Back to Jobs'}
       </Link>
+
+      {/* HEADER */}
 
       <div className="flex flex-wrap items-center justify-between gap-4">
 
@@ -664,12 +756,16 @@ function JobForm({
 
       </div>
 
+      {/* DEMONSTRATION MODE */}
+
       {demo && (
         <p className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
           Demonstration mode. The catalog has no approved
           demonstration rates and changes cannot be saved.
         </p>
       )}
+
+      {/* LOCKED APPOINTMENTS */}
 
       {locked && (
         <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
@@ -681,6 +777,8 @@ function JobForm({
 
         </div>
       )}
+
+      {/* LEGACY PRICING */}
 
       {legacyJob && !locked && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
@@ -698,9 +796,9 @@ function JobForm({
           </p>
 
           <p className="mt-2">
-            Select a catalog service and review its calculated
-            price before saving. This will migrate the job to
-            catalog pricing and may change its original price.
+            Select a catalog service and review its calculated price before
+            saving. This will migrate the job to catalog pricing and may
+            change its original price.
           </p>
 
         </div>
@@ -710,7 +808,9 @@ function JobForm({
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
 
-        {/* Main Appointment Form */}
+        {/* ========================================== */}
+        {/* MAIN APPOINTMENT FORM */}
+        {/* ========================================== */}
 
         <form
           id="job-editor-form"
@@ -723,7 +823,9 @@ function JobForm({
             className="min-w-0 space-y-6"
           >
 
+            {/* ========================================== */}
             {/* CUSTOMER AND VESSEL */}
+            {/* ========================================== */}
 
             <Section
               title="Customer & Vessel"
@@ -731,6 +833,7 @@ function JobForm({
             >
 
               <label className={labelClass}>
+
                 Select Vessel
 
                 <select
@@ -751,14 +854,19 @@ function JobForm({
                       key={vessel.id}
                       value={vessel.id}
                     >
+
                       {vessel.name}
+
                       {vessel.length !== null
                         ? ` · ${vessel.length} ft`
                         : ''}
+
                       {` · ${vessel.customerName}`}
+
                       {!vessel.isActive || !vessel.customerActive
                         ? ' (Inactive)'
                         : ''}
+
                     </option>
                   ))}
 
@@ -793,63 +901,44 @@ function JobForm({
 
                   <div className="grid gap-4 sm:grid-cols-2">
 
-                    <div>
-
-                      <p className="text-xs text-app-muted">
-                        Vessel Length
-                      </p>
-
-                      <p className="mt-1 font-semibold text-app-text">
-                        {selectedVessel.length !== null
+                    <SummaryField
+                      label="Vessel Length"
+                      value={
+                        selectedVessel.length !== null
                           ? `${selectedVessel.length} ft`
-                          : 'Not recorded'}
-                      </p>
+                          : 'Not recorded'
+                      }
+                    />
 
-                    </div>
-
-                    <div>
-
-                      <p className="text-xs text-app-muted">
-                        Manufacturer & Model
-                      </p>
-
-                      <p className="mt-1 text-sm font-medium text-app-text">
-                        {[
+                    <SummaryField
+                      label="Manufacturer & Model"
+                      value={
+                        [
                           selectedVessel.profile.manufacturer,
                           selectedVessel.profile.model
-                        ].filter(Boolean).join(' ') ||
-                          'Not recorded'}
-                      </p>
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || 'Not recorded'
+                      }
+                    />
 
-                    </div>
-
-                    <div>
-
-                      <p className="text-xs text-app-muted">
-                        Water Available
-                      </p>
-
-                      <p className="mt-1 text-sm font-medium text-app-text">
-                        {facilityLabel(
+                    <SummaryField
+                      label="Water Available"
+                      value={
+                        facilityLabel(
                           selectedVessel.profile.waterAvailable
-                        )}
-                      </p>
+                        )
+                      }
+                    />
 
-                    </div>
-
-                    <div>
-
-                      <p className="text-xs text-app-muted">
-                        Electrical Power
-                      </p>
-
-                      <p className="mt-1 text-sm font-medium text-app-text">
-                        {facilityLabel(
+                    <SummaryField
+                      label="Electrical Power"
+                      value={
+                        facilityLabel(
                           selectedVessel.profile.powerAvailable
-                        )}
-                      </p>
-
-                    </div>
+                        )
+                      }
+                    />
 
                   </div>
 
@@ -858,6 +947,7 @@ function JobForm({
               )}
 
               <label className={labelClass}>
+
                 Appointment Service Location
 
                 <textarea
@@ -875,16 +965,16 @@ function JobForm({
                 />
 
                 <span className="mt-2 block text-xs text-app-muted">
-                  Populated from the vessel profile when selected.
-                  Appointment changes do not alter the permanent
-                  vessel profile.
+                  Appointment changes do not alter the permanent vessel profile.
                 </span>
 
               </label>
 
             </Section>
 
+            {/* ========================================== */}
             {/* SERVICE AND PRICING */}
+            {/* ========================================== */}
 
             <Section
               title="Service & Automatic Pricing"
@@ -892,6 +982,7 @@ function JobForm({
             >
 
               <label className={labelClass}>
+
                 Service Package
 
                 <select
@@ -913,9 +1004,7 @@ function JobForm({
                       value={service.id}
                     >
                       {service.name}
-                      {!service.isActive
-                        ? ' (Inactive)'
-                        : ''}
+                      {!service.isActive ? ' (Inactive)' : ''}
                     </option>
                   ))}
 
@@ -933,31 +1022,36 @@ function JobForm({
 
                 <div className="flex items-center justify-between gap-3">
 
-                  <p className="text-xs font-semibold uppercase tracking-wide text-app-muted">
+                  <p className="text-xs font-semibold uppercase text-app-muted">
                     Service Price
                   </p>
 
                   {!demo &&
-                    !locked &&
-                    draft.assetId &&
-                    draft.serviceId && (
+                  !locked &&
+                  draft.assetId &&
+                  draft.serviceId && (
 
-                      <button
-                        type="button"
-                        disabled={quoteLoading || saving}
-                        onClick={refreshQuote}
-                        className="flex items-center gap-2 text-xs font-semibold text-brand-secondary disabled:opacity-50"
-                      >
-                        <RefreshCw
-                          size={15}
-                          className={quoteLoading
+                    <button
+                      type="button"
+                      disabled={quoteLoading || saving}
+                      onClick={refreshQuote}
+                      className="flex items-center gap-2 text-xs font-semibold text-brand-secondary disabled:opacity-50"
+                    >
+
+                      <RefreshCw
+                        size={15}
+                        className={
+                          quoteLoading
                             ? 'animate-spin'
-                            : ''}
-                        />
-                        Refresh Quote
-                      </button>
+                            : ''
+                        }
+                      />
 
-                    )}
+                      Refresh Quote
+
+                    </button>
+
+                  )}
 
                 </div>
 
@@ -976,11 +1070,14 @@ function JobForm({
                 ) : quoteLoading ? (
 
                   <p className="mt-3 flex items-center gap-2 text-sm text-app-muted">
+
                     <LoaderCircle
                       size={19}
                       className="animate-spin text-brand-secondary"
                     />
+
                     Calculating service price...
+
                   </p>
 
                 ) : quote ? (
@@ -992,13 +1089,11 @@ function JobForm({
                     </p>
 
                     <p className="mt-2 text-sm text-app-muted">
-
                       {quote.preservedPrice
                         ? 'Previously agreed appointment price'
                         : quote.pricingMethod === 'per_foot'
                           ? `Calculated for a ${quote.vesselLength} ft vessel`
                           : 'Configured flat-rate service'}
-
                     </p>
 
                     <p className="mt-3 flex items-center gap-2 text-xs font-medium text-green-700">
@@ -1044,13 +1139,14 @@ function JobForm({
               )}
 
               <p className="text-xs leading-relaxed text-app-muted">
-                The service price is calculated and validated by
-                the database. Manual price entry is disabled.
+                Service pricing is calculated and validated by the database.
               </p>
 
             </Section>
 
+            {/* ========================================== */}
             {/* APPOINTMENT SCHEDULING */}
+            {/* ========================================== */}
 
             <Section
               title="Appointment Scheduling"
@@ -1058,6 +1154,7 @@ function JobForm({
             >
 
               <label className={labelClass}>
+
                 Scheduled Start
 
                 <input
@@ -1079,6 +1176,7 @@ function JobForm({
               <div className="grid gap-5 sm:grid-cols-2">
 
                 <label className={labelClass}>
+
                   Estimated Duration (minutes)
 
                   <input
@@ -1093,9 +1191,11 @@ function JobForm({
                     placeholder="120"
                     className={fieldClass}
                   />
+
                 </label>
 
                 <label className={labelClass}>
+
                   Priority
 
                   <select
@@ -1108,11 +1208,25 @@ function JobForm({
                     }
                     className={fieldClass}
                   >
-                    <option value="low">Low</option>
-                    <option value="normal">Normal</option>
-                    <option value="high">High</option>
-                    <option value="urgent">Urgent</option>
+
+                    <option value="low">
+                      Low
+                    </option>
+
+                    <option value="normal">
+                      Normal
+                    </option>
+
+                    <option value="high">
+                      High
+                    </option>
+
+                    <option value="urgent">
+                      Urgent
+                    </option>
+
                   </select>
+
                 </label>
 
               </div>
@@ -1140,7 +1254,9 @@ function JobForm({
 
             </Section>
 
+            {/* ========================================== */}
             {/* CREW ASSIGNMENTS */}
+            {/* ========================================== */}
 
             <Section
               title="Crew Assignments"
@@ -1148,8 +1264,7 @@ function JobForm({
             >
 
               <p className="text-sm text-app-muted">
-                Select the employees assigned to this appointment,
-                or leave the job unassigned for now.
+                Select the employees assigned to this appointment.
               </p>
 
               <div className="grid gap-3 sm:grid-cols-2">
@@ -1159,7 +1274,12 @@ function JobForm({
                   const selected =
                     draft.employeeIds.includes(employee.id)
 
+                  const isLead =
+                    selected &&
+                    preparation.lead === employee.id
+
                   return (
+
                     <label
                       key={employee.id}
                       className={`flex cursor-pointer items-center gap-3 rounded-lg border p-4 ${
@@ -1190,9 +1310,16 @@ function JobForm({
                           </p>
                         )}
 
+                        {isLead && (
+                          <p className="mt-1 text-xs font-semibold text-brand-secondary">
+                            Crew Lead
+                          </p>
+                        )}
+
                       </div>
 
                     </label>
+
                   )
 
                 })}
@@ -1210,12 +1337,10 @@ function JobForm({
                 <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
 
                   <p className="text-sm font-medium text-amber-800">
-                    Some previously assigned employees are
-                    no longer active.
+                    Some previously assigned employees are no longer active.
                   </p>
 
                   {unavailableEmployees.map(id => (
-
                     <button
                       key={id}
                       type="button"
@@ -1224,7 +1349,6 @@ function JobForm({
                     >
                       Remove unavailable employee ({id.slice(0, 8)})
                     </button>
-
                   ))}
 
                 </div>
@@ -1233,12 +1357,15 @@ function JobForm({
 
               <p className="text-xs text-app-muted">
                 {draft.employeeIds.length} employee(s) selected.
-                Review scheduling conflicts in the Job Planning Panel.
+                Review scheduling conflicts, crew leadership and collection
+                requirements in Job Planning.
               </p>
 
             </Section>
 
+            {/* ========================================== */}
             {/* SERVICE INSTRUCTIONS */}
+            {/* ========================================== */}
 
             <Section
               title="Service Instructions"
@@ -1266,8 +1393,8 @@ function JobForm({
 
                 <LockKeyhole size={17} className="shrink-0" />
 
-                Restricted gate and dock codes are not copied
-                into ordinary appointment records.
+                Restricted gate and dock codes are not copied into
+                ordinary appointment records.
 
               </div>
 
@@ -1275,10 +1402,7 @@ function JobForm({
                 label="Customer Instructions"
                 value={draft.customerInstructions}
                 onChange={value =>
-                  updateDraft(
-                    'customerInstructions',
-                    value
-                  )
+                  updateDraft('customerInstructions', value)
                 }
                 placeholder="Appointment-specific customer requests..."
               />
@@ -1287,10 +1411,7 @@ function JobForm({
                 label="Internal Management Notes"
                 value={draft.internalNotes}
                 onChange={value =>
-                  updateDraft(
-                    'internalNotes',
-                    value
-                  )
+                  updateDraft('internalNotes', value)
                 }
                 placeholder="Private operational notes..."
               />
@@ -1301,72 +1422,93 @@ function JobForm({
 
         </form>
 
-        {/* Existing Scheduling Intelligence */}
+        {/* ========================================== */}
+        {/* APPOINTMENT SUMMARY */}
+        {/* ========================================== */}
 
         <aside className="min-w-0 space-y-5">
 
           <div className={cardClass}>
 
             <h2 className="flex items-center gap-2 font-semibold text-app-text">
+
               <MapPin
                 size={19}
                 className="text-brand-secondary"
               />
+
               Appointment Summary
+
             </h2>
 
             <div className="mt-4 space-y-4">
 
-              <div>
+              <SummaryField
+                label="Customer"
+                value={
+                  selectedVessel?.customerName ||
+                  'Not selected'
+                }
+              />
 
-                <p className="text-xs text-app-muted">
-                  Vessel
-                </p>
+              <SummaryField
+                label="Vessel"
+                value={
+                  selectedVessel?.name ||
+                  'Not selected'
+                }
+              />
 
-                <p className="mt-1 text-sm font-medium text-app-text">
-                  {selectedVessel?.name || 'Not selected'}
-                </p>
+              <SummaryField
+                label="Service"
+                value={
+                  selectedService?.name ||
+                  (
+                    locked
+                      ? data.draft.serviceName
+                      : 'Not selected'
+                  )
+                }
+              />
 
-              </div>
+              <SummaryField
+                label="Location"
+                value={
+                  draft.serviceLocation ||
+                  'Not recorded'
+                }
+              />
 
-              <div>
-
-                <p className="text-xs text-app-muted">
-                  Service
-                </p>
-
-                <p className="mt-1 text-sm font-medium text-app-text">
-                  {selectedService?.name ||
-                    (locked ? data.draft.serviceName : 'Not selected')}
-                </p>
-
-              </div>
-
-              <div>
-
-                <p className="text-xs text-app-muted">
-                  Location
-                </p>
-
-                <p className="mt-1 whitespace-pre-wrap text-sm text-app-text">
-                  {draft.serviceLocation || 'Not recorded'}
-                </p>
-
-              </div>
-
-              <div>
-
-                <p className="text-xs text-app-muted">
-                  Scheduled Start
-                </p>
-
-                <p className="mt-1 text-sm font-medium text-app-text">
-                  {scheduledStartUtc
+              <SummaryField
+                label="Scheduled Start"
+                value={
+                  scheduledStartUtc
                     ? formatAppointment(scheduledStartUtc)
-                    : 'Not scheduled'}
-                </p>
+                    : 'Not scheduled'
+                }
+              />
 
-              </div>
+              <SummaryField
+                label="Estimated Completion"
+                value={
+                  estimatedEnd
+                    ? formatAppointment(estimatedEnd)
+                    : 'Not scheduled'
+                }
+              />
+
+              <SummaryField
+                label="Assigned Crew"
+                value={
+                  data.employees
+                    .filter(employee =>
+                      draft.employeeIds.includes(employee.id)
+                    )
+                    .map(employee => employee.name)
+                    .join(', ') ||
+                  'Not assigned'
+                }
+              />
 
               <div className="border-t border-app-border pt-4">
 
@@ -1388,17 +1530,22 @@ function JobForm({
 
           </div>
 
+          {/* ========================================== */}
+          {/* 49.8P.3 - CONNECTED JOB PLANNING */}
+          {/* ========================================== */}
+
           <JobPlanningPanel
             companyId={companyId}
             jobId={jobId}
             assetId={draft.assetId}
+            serviceId={draft.serviceId}
             scheduledStart={scheduledStartUtc ?? ''}
-           durationMinutes={
-  validDuration ? durationNumber : 0
-}
+            durationMinutes={validDuration ? durationNumber : 0}
             employees={data.employees}
             selectedEmployeeIds={draft.employeeIds}
             onAddEmployee={addEmployee}
+            preparation={preparation}
+            onPreparationChange={setPreparation}
             demo={demo}
             disabled={locked || saving}
           />
@@ -1407,66 +1554,105 @@ function JobForm({
 
       </div>
 
-      {/* Save Controls */}
+      {/* ========================================== */}
+      {/* SAVE CONTROLS */}
+      {/* ========================================== */}
 
-      <div className={`${cardClass} flex flex-wrap items-center justify-between gap-4`}>
+      <div className={`${cardClass} space-y-4`}>
 
-        <div>
+        <ErrorNotice message={error} />
 
-          <p className="text-sm font-medium text-app-text">
-            {quote
-              ? `Service total: ${formatMoney(quote.priceCents)}`
-              : 'Appointment Configuration'}
-          </p>
-
-          <p className="mt-1 text-xs text-app-muted">
-            Review pricing, scheduling and crew assignments before saving.
-          </p>
-
-        </div>
-
-        <div className="flex flex-wrap gap-3">
-
-          <Link
-            to={jobId
-              ? `${jobsPath}/${jobId}`
-              : jobsPath}
-            className={secondaryButton}
-          >
-            Cancel
-          </Link>
-
-          <button
-            type="submit"
-            form="job-editor-form"
-            disabled={
-              demo ||
-              locked ||
-              saving ||
-              !quote ||
-              quoteLoading
-            }
-            className={primaryButton}
+        {saving && (
+          <div
+            role="status"
+            className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800"
           >
 
-            {saving
-              ? <LoaderCircle
-                  size={18}
-                  className="animate-spin"
-                />
-              : <Save size={18} />}
+            <LoaderCircle
+              size={22}
+              className="animate-spin"
+            />
 
-            {demo
-              ? 'Preview Only'
-              : locked
-                ? 'Editing Locked'
-                : saving
-                  ? 'Saving...'
-                  : editing
-                    ? 'Save Changes'
-                    : 'Create Job'}
+            Saving appointment and crew preparation...
 
-          </button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-4">
+
+          <div>
+
+            <p className="text-sm font-medium text-app-text">
+
+              {quote
+                ? `Service total: ${formatMoney(quote.priceCents)}`
+                : 'Appointment Configuration'}
+
+            </p>
+
+            <p className="mt-1 text-xs text-app-muted">
+              Review pricing, scheduling, crew and preparation before saving.
+            </p>
+
+          </div>
+
+          <div className="flex flex-wrap gap-3">
+
+            {saving ? (
+
+              <button
+                type="button"
+                disabled
+                className={secondaryButton}
+              >
+                Cancel
+              </button>
+
+            ) : (
+
+              <Link
+                to={
+                  jobId
+                    ? `${jobsPath}/${jobId}`
+                    : jobsPath
+                }
+                className={secondaryButton}
+              >
+                Cancel
+              </Link>
+
+            )}
+
+            <button
+              type="submit"
+              form="job-editor-form"
+              disabled={
+                demo ||
+                locked ||
+                saving ||
+                !quote ||
+                quoteLoading
+              }
+              className={primaryButton}
+            >
+
+              {saving
+                ? <LoaderCircle size={18} className="animate-spin" />
+                : <Save size={18} />}
+
+              {demo
+                ? 'Preview Only'
+                : locked
+                  ? 'Editing Locked'
+                  : saving
+                    ? 'Saving...'
+                    : editing
+                      ? 'Save Changes'
+                      : 'Create Job'}
+
+            </button>
+
+          </div>
 
         </div>
 
@@ -1488,42 +1674,48 @@ function JobEditorLoader({
   jobId?: string
 }) {
 
-  const basePath = demo
-    ? '/demo/admin'
-    : '/admin'
+  const basePath =
+    demo ? '/demo/admin' : '/admin'
 
-  const [state, setState] = useState<LoadState>(() => {
+  const [revision, setRevision] =
+    useState(0)
 
-    if (demo) {
+  const [state, setState] =
+    useState<LoadState>(() => {
 
-      try {
-        return {
-          status: 'ready',
-          data: getDemoJobEditorData(jobId)
+      if (demo) {
+        try {
+
+          return {
+            status: 'ready',
+            data: getDemoJobEditorData(jobId)
+          }
+
+        } catch (err) {
+
+          return {
+            status: 'error',
+            message: err instanceof Error
+              ? err.message
+              : 'Unable to load demonstration job.'
+          }
+
         }
-      } catch (err) {
+      }
+
+      if (!companyId) {
         return {
           status: 'error',
-          message: err instanceof Error
-            ? err.message
-            : 'Unable to load demonstration job.'
+          message: 'No company account is available.'
         }
       }
 
-    }
-
-    if (!companyId) {
       return {
-        status: 'error',
-        message: 'No company account is available.'
+        status: 'loading'
       }
-    }
-
-    return { status: 'loading' }
-  })
+    })
 
   useEffect(() => {
-
     if (demo || !companyId) return
 
     let active = true
@@ -1556,7 +1748,14 @@ function JobEditorLoader({
       active = false
     }
 
-  }, [companyId, demo, jobId])
+  }, [
+    companyId,
+    demo,
+    jobId,
+    revision
+  ])
+
+  // LOADING
 
   if (state.status === 'loading') {
     return (
@@ -1573,6 +1772,8 @@ function JobEditorLoader({
     )
   }
 
+  // ERROR
+
   if (state.status === 'error') {
     return (
       <div className={`${cardClass} space-y-4`}>
@@ -1583,17 +1784,46 @@ function JobEditorLoader({
 
         <ErrorNotice message={state.message} />
 
-        <Link
-          to={`${basePath}/jobs`}
-          className={secondaryButton}
-        >
-          <ArrowLeft size={17} />
-          Back to Jobs
-        </Link>
+        <div className="flex flex-wrap gap-3">
+
+          {!demo && companyId && (
+            <button
+              type="button"
+              onClick={() => {
+                setState({
+                  status: 'loading'
+                })
+
+                setRevision(value => value + 1)
+              }}
+              className={secondaryButton}
+            >
+
+              <RefreshCw size={17} />
+
+              Try Again
+
+            </button>
+          )}
+
+          <Link
+            to={`${basePath}/jobs`}
+            className={secondaryButton}
+          >
+
+            <ArrowLeft size={17} />
+
+            Back to Jobs
+
+          </Link>
+
+        </div>
 
       </div>
     )
   }
+
+  // READY
 
   return (
     <JobForm
@@ -1604,6 +1834,10 @@ function JobEditorLoader({
     />
   )
 }
+
+// ==================================================
+// PAGE ENTRY
+// ==================================================
 
 export default function JobEditorPage({
   companyId,

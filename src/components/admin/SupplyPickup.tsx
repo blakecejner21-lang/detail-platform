@@ -434,8 +434,8 @@ function usePickupData(
 // BUILD CHECKLIST FROM EXISTING DAILY PREPARATION PLAN
 // ============================================================
 
-function buildDraft(
-  plan: Planning,
+export function buildDraft(
+      plan: Planning,
   materials: Stock[],
   location: string,
   scope: string

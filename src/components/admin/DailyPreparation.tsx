@@ -277,8 +277,8 @@ function validateSnapshot(
 // BUILD DAILY PREPARATION PLAN
 // ============================================================
 
-function buildPlan(
-  data: Snapshot
+export function buildPlan(
+      data: Snapshot
 ): DailyPlan {
 
   const crews =
